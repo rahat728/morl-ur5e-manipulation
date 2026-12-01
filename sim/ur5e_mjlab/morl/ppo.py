@@ -1,9 +1,19 @@
-"""Multi-head PPO for vector rewards (fixed preference weights, no PCGrad yet).
+"""Multi-head PPO for vector rewards (fixed weights + preference conditioning).
 
-This is step 2 of the MORL integration. It subclasses the *installed* rsl_rl
-PPO instead of the older vendored `ActorCritic` API. The scalar reward path is
-left untouched for the runner/logger; the per-objective vector arrives through
+This subclasses the *installed* rsl_rl PPO instead of the older vendored
+`ActorCritic` API. The scalar reward path is left untouched for the
+runner/logger; the per-objective vector arrives through
 `extras["reward_vec"]`.
+
+Two modes:
+
+- fixed weights (step 2): `use_preferences=False`, `reward_weights` is a
+  constant preference vector;
+- preference-conditioned (step 3): `use_preferences=True`, `λ` is read from
+  the last three actor-observation dims per sample and turned into
+  `w_c = λ_c^p / Σ λ_c^p`.
+
+PCGrad is a later step.
 """
 
 from __future__ import annotations
@@ -35,6 +45,8 @@ class MultiHeadPPO(PPO):
     reward_component_names: list[str] | tuple[str, ...] | None = None,
     reward_component_task_rew: list[str] | tuple[str, ...] | None = None,
     reward_weights: list[float] | tuple[float, ...] | torch.Tensor | None = None,
+    use_preferences: bool = False,
+    preference_power: float = 1.0,
     **kwargs,
   ) -> None:
     super().__init__(actor, critic, storage, **kwargs)
@@ -61,7 +73,36 @@ class MultiHeadPPO(PPO):
       raise ValueError("reward_weights must be non-negative and sum to > 0")
     self.reward_weights = weights / weights.sum()
 
+    self.use_preferences = bool(use_preferences)
+    self.preference_power = float(preference_power)
+    if self.preference_power <= 0:
+      raise ValueError(f"preference_power must be positive, got {preference_power}")
+
     self.explained_variance: dict[str, float] = {n: 0.0 for n in self.reward_component_names}
+
+  def _batch_weights(self, batch) -> torch.Tensor:
+    """Per-sample component weights, shape `[B, C]`.
+
+    With `use_preferences`, λ is the last `C` actor-observation dims (the
+    `PreferenceCommand` term) and `w_c = λ_c^p / Σ_c λ_c^p`. Otherwise the
+    fixed `reward_weights` are broadcast to the batch.
+    """
+    if not self.use_preferences:
+      return self.reward_weights.unsqueeze(0).expand(batch.advantages.shape[0], -1)
+
+    num_components = self.storage.num_components
+    obs = batch.observations["actor"]
+    if obs.shape[-1] < num_components:
+      raise ValueError(
+        f"use_preferences=True needs at least {num_components} actor dims, got {obs.shape[-1]}"
+      )
+    lam = obs[:, -num_components:].clamp_min(0.0)
+    lam_sum = lam.sum(-1, keepdim=True)
+    if (lam_sum <= 0).any():
+      raise ValueError("preference λ must have a positive row sum")
+    lam = lam / lam_sum
+    weights = lam.pow(self.preference_power)
+    return weights / weights.sum(-1, keepdim=True).clamp_min(1e-8)
 
   def process_env_step(
     self, obs, rewards: torch.Tensor, dones: torch.Tensor, extras: dict[str, torch.Tensor]
@@ -173,11 +214,12 @@ class MultiHeadPPO(PPO):
           for param_group in self.optimizer.param_groups:
             param_group["lr"] = self.learning_rate
 
-      # Per-head normalisation, then the fixed preference weighting and kappa.
+      # Per-head normalisation, then the preference weighting and kappa.
       # README §27.3: Â_c = (A_c-μ_c)/σ_c; A = Σ_c w_c Â_c; Ã = A/std(A).
       adv = batch.advantages
       adv_norm = (adv - adv.mean(dim=0, keepdim=True)) / (adv.std(dim=0, keepdim=True) + 1e-8)
-      weighted_adv = (adv_norm * self.reward_weights).sum(dim=-1)
+      weights = self._batch_weights(batch)
+      weighted_adv = (adv_norm * weights).sum(dim=-1)
       kappa = 1.0 / (weighted_adv.std() + 1e-8)
       scaled_adv = kappa * weighted_adv
 

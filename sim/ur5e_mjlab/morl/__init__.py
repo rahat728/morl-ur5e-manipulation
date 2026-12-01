@@ -7,6 +7,8 @@ stays runnable and checkpoint-compatible.
 from morl.config import (
   MORL_REWARD_SCALES,
   MORL_REWARD_WEIGHTS,
+  PREFERENCE_OBS_DIM,
+  PREFERENCE_POWER,
   make_morl_env_cfg,
   make_morl_runner,
   make_morl_runner_cfg,
@@ -19,6 +21,8 @@ from morl.vec_env import MoVecEnvWrapper
 __all__ = [
   "MORL_REWARD_SCALES",
   "MORL_REWARD_WEIGHTS",
+  "PREFERENCE_OBS_DIM",
+  "PREFERENCE_POWER",
   "MoVecEnvWrapper",
   "MultiHeadPPO",
   "MultiHeadRolloutStorage",

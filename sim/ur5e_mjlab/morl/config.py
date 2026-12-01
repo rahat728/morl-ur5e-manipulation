@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from dataclasses import asdict
 
+from mjlab.envs import mdp as base_mdp
+from mjlab.managers.observation_manager import ObservationTermCfg
 from mjlab.rl import (
   MjlabOnPolicyRunner,
   RslRlModelCfg,
@@ -17,7 +19,10 @@ from mjlab.rl import (
   RslRlPpoAlgorithmCfg,
 )
 
+import mdp as ur5e_mdp
 from reaching_env_cfg import (
+  EPISODE_LENGTH_S,
+  PREFERENCE_COMMAND_NAME,
   SELF_COLLISION_SENSOR,
   make_ur5e_reaching_env_cfg,
 )
@@ -42,13 +47,27 @@ SUCCESS_STD_FINE = 0.1
 SUCCESS_DISTANCE_WEIGHT = 0.1
 SELF_COLLISION_WEIGHT = 0.5
 
+PREFERENCE_OBS_DIM = 3
+PREFERENCE_POWER = 1.0
 
-def make_morl_env_cfg(num_envs: int = 1, play: bool = False):
+
+def make_morl_env_cfg(
+  num_envs: int = 1,
+  play: bool = False,
+  *,
+  preference: bool = False,
+  fixed_lambda: tuple[float, float, float] | None = None,
+):
   """Three-objective env with fixed rescaling and safety folded into success.
 
   `r_success` subtracts `0.5 * r_self_collision` internally, so the reward
   vector is `(success, energy, smooth)` with no fourth term. Weights are
   `1 / s_c`; the resulting per-step scales are all O(1) near the BC policy.
+
+  With `preference=True`, a `PreferenceCommand` samples `λ` per episode and
+  `generated_commands` appends it as the **last three** dimensions of both the
+  actor and critic observations (24 → 27). `fixed_lambda` pins `λ` instead,
+  for evaluation or fixed-preference training.
   """
   cfg = make_ur5e_reaching_env_cfg(num_envs=num_envs, play=play)
   cfg.scale_rewards_by_dt = False
@@ -70,6 +89,21 @@ def make_morl_env_cfg(num_envs: int = 1, play: bool = False):
 
   for name, weight in MORL_REWARD_WEIGHTS.items():
     cfg.rewards[name].weight = weight
+
+  if preference:
+    cfg.commands[PREFERENCE_COMMAND_NAME] = ur5e_mdp.PreferenceCommandCfg(
+      # Same "once per episode" trick as the reaching target.
+      resampling_time_range=(EPISODE_LENGTH_S * 10, EPISODE_LENGTH_S * 10),
+      debug_vis=False,
+      fixed_lambda=fixed_lambda,
+    )
+    # Inserted last in each group so λ is the last 3 observation dims. Create
+    # one term per group so the two cfgs never alias each other.
+    for group_name in ("actor", "critic"):
+      cfg.observations[group_name].terms["preference"] = ObservationTermCfg(
+        func=base_mdp.generated_commands,
+        params={"command_name": PREFERENCE_COMMAND_NAME},
+      )
 
   return cfg
 
@@ -124,13 +158,20 @@ def make_morl_runner(
   log_dir,
   device: str,
   reward_weights: list[float] | tuple[float, ...] | None = None,
+  *,
+  use_preferences: bool = False,
+  preference_power: float = PREFERENCE_POWER,
 ) -> MjlabOnPolicyRunner:
-  """Build the runner and inject fixed component weights into the alg cfg.
+  """Build the runner and inject MORL options into the algorithm cfg.
 
-  `reward_weights` is the preference vector `w` (summed to 1 inside
-  `MultiHeadPPO`). Step 3 replaces the fixed vector with per-episode λ.
+  `reward_weights` is a fixed preference vector `w` (normalised inside
+  `MultiHeadPPO`). With `use_preferences=True`, the algorithm instead reads
+  per-sample `λ` from the last three observation dims; `reward_weights` then
+  only serves as a fallback/logging value.
   """
   cfg = asdict(runner_cfg)
   if reward_weights is not None:
     cfg["algorithm"]["reward_weights"] = list(reward_weights)
+  cfg["algorithm"]["use_preferences"] = bool(use_preferences)
+  cfg["algorithm"]["preference_power"] = float(preference_power)
   return MjlabOnPolicyRunner(env, cfg, str(log_dir), device)

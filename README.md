@@ -20,7 +20,8 @@ This README records **what has been built so far, how it works, what was measure
 | Single-objective **smooth** learnability gate | Passed after reward rescaling |
 | MORL plumbing: `MoVecEnvWrapper` + vector GAE helpers + tests | **Step 1 done** (4 tests pass) |
 | Multi-head storage/PPO + fixed reward scales + training entry point | **Step 2 done** (7 tests pass) |
-| Multi-head GCR-PPO / preference-conditioned MORL | **Next** (λ conditioning + checkpoint converter) |
+| Preference command + λ conditioning + BC converter | **Step 3 done** (12 tests pass) |
+| Multi-head GCR-PPO with PCGrad + per-head TensorBoard logging | **Next** (step 4) |
 | CMDP safety constraints | Deferred (Month 3) |
 | Vision / DP3 point-cloud policy | Deferred (after MORL baseline) |
 
@@ -57,6 +58,7 @@ sim/ur5e_mjlab/              All current simulation/training/eval code
   assets/.../ur5e.xml        UR5e MJCF (joint limits tuned)
   mdp/
     commands.py              ReachingCommand / target geometry / success metrics
+    preferences.py           PreferenceCommand: per-episode λ on the 3-simplex
     observations.py          target_pos_b, ee_to_target_b
     rewards.py               r_success, r_self_collision, r_energy, r_smooth
     mo_utils.py              get_reward_vector(env) for the future multi-head critic
@@ -64,16 +66,18 @@ sim/ur5e_mjlab/              All current simulation/training/eval code
     vec_env.py               MoVecEnvWrapper: scalar reward_buf + extras["reward_vec"]
     gae.py                   Vector-reward GAE helpers (per-head, timeout bootstrap)
     storage.py               MultiHeadRolloutStorage: [T,E,3] rewards/values/returns/advantages
-    ppo.py                   MultiHeadPPO: multi-head critic, fixed weights, vector GAE
+    ppo.py                   MultiHeadPPO: multi-head critic, fixed weights or per-sample λ
     config.py                Fixed reward scales, MORL env cfg, runner cfg/builder
   tests/
     test_morl_gae.py         GAE invariants + wrapper vector/scalar consistency
     test_morl_ppo.py         Storage/generator + fixed-scale env + 1-iteration PPO smoke
+    test_morl_preferences.py PreferenceCommand, λ observations, BC converter, λ weights
   single_objective_setup.py  Shared env/runner config for all gate runs
   generate_ik_demos.py       Closed-loop IK expert → (obs, action) dataset
   behavior_clone.py          BC pretraining → PPO-compatible checkpoint
+  convert_bc_checkpoint.py   Offline 24→27 actor conversion (λ columns zero-init)
   train_single_objective.py  Stock rsl_rl PPO on one objective at a time
-  train_morl.py              Fixed-weight multi-head MORL training
+  train_morl.py              Multi-head MORL training (fixed weights / λ-conditioned)
   evaluate_policy.py         Success-gate deterministic evaluator
   evaluate_objective.py      Any-objective deterministic evaluator
   view_policy.py             Viser live 3D viewer
@@ -1169,8 +1173,19 @@ Add it in the runner subclass: per head, `1 - Var(R_c - V_c) / Var(R_c)` over ea
    # 7 passed
    ```
 
-3. Checkpoint converter + `PreferenceCommand`.
-4. PCGrad.
+3. **Done (2026-12-02):** checkpoint converter + `PreferenceCommand` + λ conditioning.
+   - `mdp/preferences.py` adds `PreferenceCommand`: per-episode Dirichlet(α=0.5) λ with a 10% vertex/edge override, no noise, a 10× episode resampling interval, and `set_fixed_lambda()` for evaluation. `make_morl_env_cfg(preference=True)` registers it and appends `generated_commands` as the **last three** dims of both actor and critic observations (24 → 27).
+   - `convert_bc_checkpoint.py` widens the BC actor's first layer `[128,24] → [128,27]` with zero columns and writes a runner-format checkpoint containing only the actor (critic/optimizer are built fresh). The conversion is verified by reloading and checking the original columns are unchanged and the λ columns are exactly zero.
+   - `MultiHeadPPO` gains `use_preferences` and `preference_power`. With `use_preferences=True` it reads λ from the last three actor dims per sample and computes `w_c = λ_c^p / Σ λ_c^p`; otherwise it uses the fixed `reward_weights`. The evaluator/CLI can therefore run `none` (24-D fixed-weight), `fixed` (27-D pinned λ), or `sample` (27-D per-episode λ).
+   - `train_morl.py --preference-mode {none,fixed,sample}` exposes the three modes and fails fast if the BC checkpoint's input width does not match the mode.
+   - `tests/test_morl_preferences.py` covers simplex sampling, the fixed-λ setter, noiseless last-3 λ observations, checkpoint conversion, and per-sample weighting.
+
+   ```bash
+   PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run --with mjlab --with pytest python -m pytest tests/test_morl_gae.py tests/test_morl_ppo.py tests/test_morl_preferences.py -q
+   # 12 passed
+   ```
+
+4. PCGrad + per-head explained-variance logging in a runner subclass.
 
 Before step 2, the reward-shape checks are confirmed: installed `process_env_step` receives `extras`, and the runner/logger reward path can remain scalar.
 
@@ -1190,4 +1205,4 @@ The scaled per-step values at the BC operating point are therefore roughly `(0.9
 
 **Collision folding.** `r_success` now accepts `collision_weight`, `sensor_name`, and `force_threshold`. The MORL env sets `collision_weight=0.5`, so the success component is `r_success - 0.5 * r_self_collision`, there is no fourth reward term, and `vector.sum == reward_buf`. The success gate keeps the separate `-0.5` term because `collision_weight` defaults to `0.0`.
 
-Fixed weights are passed to `MultiHeadPPO` as `reward_weights` and normalised inside the algorithm. `train_morl.py --fixed-lambda 0.6 0.2 0.2` is the fixed-preference baseline; step 3 replaces this with per-episode λ.
+Fixed weights are passed to `MultiHeadPPO` as `reward_weights` and normalised inside the algorithm. `train_morl.py --fixed-lambda 0.6 0.2 0.2` remains the 24-D fixed-weight baseline. Step 3 adds the 27-D conditioned path: `--preference-mode fixed` pins λ and `--preference-mode sample` samples it per episode. Observation normalisation is off in both actor and critic (`RslRlModelCfg.obs_normalization=False`), so there is no mean/std state to extend for λ.

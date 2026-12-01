@@ -40,6 +40,7 @@ from ur5e_constants import get_ur5e_robot_cfg
 
 EE_SITE = "attachment_site"
 COMMAND_NAME = "reach_target"
+PREFERENCE_COMMAND_NAME = "preference"
 SELF_COLLISION_SENSOR = "self_collision"
 
 # Position-action scale in rad per unit action, around the home pose.

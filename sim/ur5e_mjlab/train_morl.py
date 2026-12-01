@@ -1,17 +1,27 @@
-"""Fixed-weight multi-head MORL training (README §27, step 2).
+"""Multi-head MORL training: fixed weights or preference conditioning.
 
-Trains one policy against a fixed preference vector `w` over the three
-objectives `(success, energy, smooth)`. The actor is 24-D (no λ yet); the
-critic has three heads. Start from a BC actor so λ=(1,0,0) is well behaved.
+Three modes over the objectives `(success, energy, smooth)`:
+
+- `--preference-mode none` (default): step-2 baseline. 24-D actor, constant
+  reward weights from `--fixed-lambda`.
+- `--preference-mode fixed`: 27-D actor conditioned on a pinned λ.
+- `--preference-mode sample`: 27-D actor, λ sampled per episode from
+  Dirichlet(α) with ~10% vertex/edge samples.
+
+For the conditioned modes, convert the BC checkpoint first:
+
+    uv run --with mjlab python convert_bc_checkpoint.py \
+        --input .../ur5e_bc/random_target_large/model_0.pt \
+        --output .../ur5e_bc/random_target_large/model_0_lambda.pt
 
 Run from `sim/ur5e_mjlab/`:
 
     uv run --with mjlab python train_morl.py --fixed-lambda 1 0 0 \
-        --bc-checkpoint /home/rahat/log/rsl_rl/ur5e_bc/random_target_large/model_0.pt \
-        --iterations 100 --num-envs 8 --device cpu
+        --bc-checkpoint .../model_0.pt --iterations 100 --num-envs 8 --device cpu
 
-    uv run --with mjlab python train_morl.py --fixed-lambda 0.6 0.2 0.2 \
-        --bc-checkpoint ... --iterations 100 --num-envs 2048 --device cuda:0
+    uv run --with mjlab python train_morl.py --preference-mode sample \
+        --bc-checkpoint .../model_0_lambda.pt --iterations 100 \
+        --num-envs 2048 --device cuda:0
 """
 
 from __future__ import annotations
@@ -29,6 +39,16 @@ from morl import (
   make_morl_runner,
   make_morl_runner_cfg,
 )
+from reaching_env_cfg import PREFERENCE_COMMAND_NAME
+
+
+def _actor_input_dim(path: Path) -> int:
+  checkpoint = torch.load(path, map_location="cpu", weights_only=False)
+  actor = checkpoint["actor_state_dict"]
+  key = "mlp.0.weight" if "mlp.0.weight" in actor else None
+  if key is None:
+    raise KeyError(f"{path} has no 'mlp.0.weight' in actor_state_dict")
+  return int(actor[key].shape[1])
 
 
 def main() -> None:
@@ -39,8 +59,19 @@ def main() -> None:
     type=float,
     default=[1.0 / 3.0] * 3,
     metavar=("W_SUCCESS", "W_ENERGY", "W_SMOOTH"),
-    help="Fixed preference vector; normalised to sum to 1.",
+    help="Fixed preference vector; normalised to sum to 1. Used as the reward"
+    " weighting in --preference-mode none, and as the pinned λ otherwise.",
   )
+  ap.add_argument(
+    "--preference-mode",
+    choices=("none", "fixed", "sample"),
+    default="none",
+    help="none: 24-D actor, constant reward weights (step 2). fixed: 27-D actor"
+    " conditioned on a pinned λ. sample: 27-D actor with per-episode Dirichlet λ.",
+  )
+  ap.add_argument("--preference-power", type=float, default=1.0)
+  ap.add_argument("--preference-alpha", type=float, default=0.5)
+  ap.add_argument("--preference-special-prob", type=float, default=0.10)
   ap.add_argument("--iterations", type=int, default=100)
   ap.add_argument("--num-envs", type=int, default=8)
   ap.add_argument("--steps-per-env", type=int, default=24)
@@ -68,12 +99,35 @@ def main() -> None:
   if (weights < 0).any() or weights.sum() <= 0:
     raise SystemExit("--fixed-lambda must be non-negative and sum to > 0")
   weights = weights / weights.sum()
+  use_preferences = args.preference_mode != "none"
   run_name = args.run_name or "w_" + "_".join(f"{w:.3f}" for w in weights.tolist())
+  if use_preferences:
+    run_name = f"{args.preference_mode}_{run_name}"
 
+  if args.bc_checkpoint is not None:
+    expected_dim = 27 if use_preferences else 24
+    actual_dim = _actor_input_dim(args.bc_checkpoint)
+    if actual_dim != expected_dim:
+      raise SystemExit(
+        f"{args.bc_checkpoint} has a {actual_dim}-D actor but preference_mode="
+        f"{args.preference_mode!r} needs {expected_dim}-D. Run "
+        "convert_bc_checkpoint.py for the 27-D checkpoint."
+      )
+
+  fixed_lambda = tuple(weights.tolist()) if args.preference_mode == "fixed" else None
   env = ManagerBasedRlEnv(
-    cfg=make_morl_env_cfg(args.num_envs), device=args.device
+    cfg=make_morl_env_cfg(
+      args.num_envs,
+      preference=use_preferences,
+      fixed_lambda=fixed_lambda,
+    ),
+    device=args.device,
   )
   env.seed(args.seed)
+  if use_preferences and args.preference_mode == "sample":
+    command = env.command_manager.get_term(PREFERENCE_COMMAND_NAME)
+    command.cfg.alpha = args.preference_alpha
+    command.cfg.special_prob = args.preference_special_prob
   vec = MoVecEnvWrapper(env)
 
   runner_cfg = make_morl_runner_cfg(
@@ -95,7 +149,13 @@ def main() -> None:
     / run_name
   )
   runner = make_morl_runner(
-    vec, runner_cfg, log_dir, args.device, reward_weights=weights.tolist()
+    vec,
+    runner_cfg,
+    log_dir,
+    args.device,
+    reward_weights=weights.tolist(),
+    use_preferences=use_preferences,
+    preference_power=args.preference_power,
   )
 
   if args.bc_checkpoint is not None:
@@ -109,6 +169,7 @@ def main() -> None:
 
   print(f"Objectives:      {runner.env.reward_component_names}")
   print(f"Env weights:     {[env.reward_manager.get_term_cfg(n).weight for n in env.reward_manager.active_terms]}")
+  print(f"Preference mode: {args.preference_mode}")
   print(f"Fixed lambda:    {weights.tolist()}")
   print(f"Log dir:         {log_dir}")
   print(f"Device:          {args.device}  envs: {args.num_envs}")
