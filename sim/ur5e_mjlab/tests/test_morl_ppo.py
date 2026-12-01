@@ -1,0 +1,139 @@
+"""Tests for the fixed-weight multi-head PPO baseline (step 2).
+
+Run from `sim/ur5e_mjlab/`:
+
+    PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run --with mjlab --with pytest python -m pytest tests/test_morl_ppo.py -q
+"""
+
+from __future__ import annotations
+
+import torch
+from tensordict import TensorDict
+
+from morl import (
+  MORL_REWARD_SCALES,
+  MORL_REWARD_WEIGHTS,
+  MoVecEnvWrapper,
+  MultiHeadRolloutStorage,
+  make_morl_env_cfg,
+  make_morl_runner,
+  make_morl_runner_cfg,
+)
+
+
+def test_morl_env_uses_fixed_scales_and_three_terms() -> None:
+  from mjlab.envs import ManagerBasedRlEnv
+
+  cfg = make_morl_env_cfg(2)
+  assert tuple(cfg.rewards) == ("success", "energy", "smooth")
+  for name, scale in MORL_REWARD_SCALES.items():
+    assert cfg.rewards[name].weight == MORL_REWARD_WEIGHTS[name]
+    assert cfg.rewards[name].weight == 1.0 / scale
+  assert cfg.rewards["success"].params["collision_weight"] == 0.5
+  assert cfg.rewards["success"].params["std_fine"] == 0.1
+  assert cfg.rewards["success"].params["distance_weight"] == 0.1
+  assert cfg.scale_rewards_by_dt is False
+
+  env = ManagerBasedRlEnv(cfg=cfg, device="cpu")
+  vec = MoVecEnvWrapper(env)
+  try:
+    actions = torch.zeros(vec.num_envs, env.action_manager.total_action_dim)
+    _, rewards, _, extras = vec.step(actions)
+    vec_rewards = extras["reward_vec"]
+    assert vec_rewards.shape == (vec.num_envs, 3)
+    torch.testing.assert_close(vec_rewards.sum(-1), rewards, atol=1e-5, rtol=0)
+  finally:
+    vec.close()
+
+
+def test_storage_vector_buffers_and_generator() -> None:
+  envs, steps, comps, action_dim = 5, 7, 3, 6
+  obs = TensorDict(
+    {
+      "actor": torch.zeros(envs, 24),
+      "critic": torch.zeros(envs, 24),
+    },
+    batch_size=[envs],
+  )
+  storage = MultiHeadRolloutStorage("rl", envs, steps, obs, [action_dim], comps)
+
+  assert storage.rewards.shape == (steps, envs, comps)
+  assert storage.values.shape == (steps, envs, comps)
+  assert storage.returns.shape == (steps, envs, comps)
+  assert storage.advantages.shape == (steps, envs, comps)
+
+  for i in range(steps):
+    t = MultiHeadRolloutStorage.Transition()
+    t.observations = obs.clone()
+    t.actions = torch.full((envs, action_dim), float(i))
+    t.rewards = torch.arange(envs * comps, dtype=torch.float32).reshape(envs, comps) + i
+    t.dones = torch.zeros(envs)
+    t.values = torch.ones(envs, comps)
+    t.actions_log_prob = torch.zeros(envs)
+    t.distribution_params = (torch.zeros(envs, action_dim),)
+    t.hidden_states = (None, None)
+    storage.add_transition(t)
+
+  storage.advantages = torch.arange(steps * envs * comps, dtype=torch.float32).reshape(
+    steps, envs, comps
+  )
+  storage.returns = storage.advantages + storage.values
+
+  batches = list(storage.mini_batch_generator(num_mini_batches=1, num_epochs=1))
+  assert len(batches) == 1
+  batch = batches[0]
+  assert batch.advantages.shape == (steps * envs, comps)
+  assert batch.returns.shape == (steps * envs, comps)
+  assert batch.values.shape == (steps * envs, comps)
+
+  # A wrong reward width must be rejected rather than silently broadcast.
+  storage.step = 0
+  t = MultiHeadRolloutStorage.Transition()
+  t.observations = obs.clone()
+  t.actions = torch.zeros(envs, action_dim)
+  t.rewards = torch.zeros(envs, comps + 1)
+  t.dones = torch.zeros(envs)
+  t.values = torch.ones(envs, comps)
+  t.actions_log_prob = torch.zeros(envs)
+  t.distribution_params = (torch.zeros(envs, action_dim),)
+  t.hidden_states = (None, None)
+  try:
+    storage.add_transition(t)
+  except ValueError:
+    pass
+  else:
+    raise AssertionError("wrong reward width should raise ValueError")
+
+
+def test_multihead_ppo_runs_one_iteration(tmp_path) -> None:
+  from mjlab.envs import ManagerBasedRlEnv
+
+  env = ManagerBasedRlEnv(cfg=make_morl_env_cfg(2), device="cpu")
+  vec = MoVecEnvWrapper(env)
+  try:
+    cfg = make_morl_runner_cfg(
+      steps_per_env=4,
+      iterations=1,
+      num_learning_epochs=1,
+      num_mini_batches=1,
+      experiment_name="morl_test",
+    )
+    runner = make_morl_runner(
+      vec, cfg, tmp_path, "cpu", reward_weights=[0.6, 0.2, 0.2]
+    )
+    alg = runner.alg
+
+    assert type(alg).__name__ == "MultiHeadPPO"
+    assert alg.storage.rewards.shape == (4, 2, 3)
+    assert alg.critic.mlp[-1].out_features == 3
+    torch.testing.assert_close(
+      alg.reward_weights, torch.tensor([0.6, 0.2, 0.2])
+    )
+
+    runner.learn(1)
+
+    assert set(alg.explained_variance) == {"success", "energy", "smooth"}
+    assert all(torch.isfinite(torch.tensor(v)) for v in alg.explained_variance.values())
+    assert alg.storage.step == 0  # cleared after update
+  finally:
+    vec.close()

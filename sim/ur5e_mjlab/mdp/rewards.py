@@ -38,6 +38,9 @@ def r_success(
   std_fine: float | None = None,
   distance_weight: float = 0.0,
   asset_cfg: SceneEntityCfg = _DEFAULT_ASSET_CFG,
+  collision_weight: float = 0.0,
+  sensor_name: str = "self_collision",
+  force_threshold: float = 5.0,
 ) -> torch.Tensor:
   """Reaching reward: coarse+fine Gaussian kernels plus a dense distance term.
 
@@ -50,8 +53,13 @@ def r_success(
   almost flat. The 300-iteration gate stalled at ~0.43 m with kernels alone;
   this term is needed to carry the policy the rest of the way to 5 cm.
 
-  Defaults to 0.0 so the original pure-kernel behaviour is unchanged for
-  existing configs.
+  `collision_weight > 0` folds the self-collision penalty into the success
+  component: `reward -= collision_weight * r_self_collision(...)`. The MORL
+  env uses this so the reward vector still has exactly three terms and
+  `sum(vector) == reward_buf` (README §27.6).
+
+  Defaults leave the original pure-kernel behaviour unchanged for existing
+  configs.
   """
   robot: Entity = env.scene[asset_cfg.name]
   command = env.command_manager.get_term(command_name)
@@ -64,6 +72,10 @@ def r_success(
     reward = 0.5 * (reward + torch.exp(-squared_error / std_fine**2))
   if distance_weight:
     reward = reward - distance_weight * torch.sqrt(squared_error)
+  if collision_weight:
+    reward = reward - collision_weight * r_self_collision(
+      env, sensor_name, force_threshold
+    )
   return reward
 
 

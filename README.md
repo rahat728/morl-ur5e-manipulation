@@ -19,7 +19,8 @@ This README records **what has been built so far, how it works, what was measure
 | Single-objective **energy** learnability gate | Passed (expected near-still optimum) |
 | Single-objective **smooth** learnability gate | Passed after reward rescaling |
 | MORL plumbing: `MoVecEnvWrapper` + vector GAE helpers + tests | **Step 1 done** (4 tests pass) |
-| Multi-head GCR-PPO / preference-conditioned MORL | **Next** (storage/PPO subclasses) |
+| Multi-head storage/PPO + fixed reward scales + training entry point | **Step 2 done** (7 tests pass) |
+| Multi-head GCR-PPO / preference-conditioned MORL | **Next** (λ conditioning + checkpoint converter) |
 | CMDP safety constraints | Deferred (Month 3) |
 | Vision / DP3 point-cloud policy | Deferred (after MORL baseline) |
 
@@ -62,12 +63,17 @@ sim/ur5e_mjlab/              All current simulation/training/eval code
   morl/
     vec_env.py               MoVecEnvWrapper: scalar reward_buf + extras["reward_vec"]
     gae.py                   Vector-reward GAE helpers (per-head, timeout bootstrap)
+    storage.py               MultiHeadRolloutStorage: [T,E,3] rewards/values/returns/advantages
+    ppo.py                   MultiHeadPPO: multi-head critic, fixed weights, vector GAE
+    config.py                Fixed reward scales, MORL env cfg, runner cfg/builder
   tests/
     test_morl_gae.py         GAE invariants + wrapper vector/scalar consistency
+    test_morl_ppo.py         Storage/generator + fixed-scale env + 1-iteration PPO smoke
   single_objective_setup.py  Shared env/runner config for all gate runs
   generate_ik_demos.py       Closed-loop IK expert → (obs, action) dataset
   behavior_clone.py          BC pretraining → PPO-compatible checkpoint
   train_single_objective.py  Stock rsl_rl PPO on one objective at a time
+  train_morl.py              Fixed-weight multi-head MORL training
   evaluate_policy.py         Success-gate deterministic evaluator
   evaluate_objective.py      Any-objective deterministic evaluator
   view_policy.py             Viser live 3D viewer
@@ -1048,8 +1054,8 @@ Proposed commands:
 
 ```bash
 uv run --with mjlab python smoke_test_env.py --device cpu
-PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run --with mjlab --with pytest python -m pytest tests/test_morl_gae.py -q
-uv run --with mjlab python train_morl.py --fixed-lambda 1 0 0 --device cuda:0 --num-envs 2048
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run --with mjlab --with pytest python -m pytest tests/test_morl_gae.py tests/test_morl_ppo.py -q
+uv run --with mjlab python train_morl.py --fixed-lambda 1 0 0 --device cuda:0 --num-envs 2048 --bc-checkpoint ...
 uv run --with mjlab python evaluate_morl.py --checkpoint ... --lambda-grid simplex4 --episodes 64 --seeds 42 43 44 45 46
 ```
 
@@ -1152,8 +1158,36 @@ Add it in the runner subclass: per head, `1 - Var(R_c - V_c) / Var(R_c)` over ea
    ```
 
    `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1` is required on this machine because the system ROS `launch_testing` pytest plugin is incompatible with the pytest version in the uv env. The plugin is irrelevant to these tests.
-2. `MultiHeadRolloutStorage` + `MultiHeadPPO`, fixed weights, no PCGrad.
+2. **Done (2026-12-02):** `MultiHeadRolloutStorage` + `MultiHeadPPO`, fixed weights, no PCGrad.
+   - `morl/storage.py` subclasses the installed `RolloutStorage` and widens only `rewards`, `values`, `returns`, and `advantages` to `[T,E,3]`; `dones`, actions, and log-probs keep stock shapes. `add_transition` rejects the wrong reward/value width instead of broadcasting.
+   - `morl/ppo.py` subclasses the installed `PPO`, reads `extras["reward_vec"]`, applies the timeout bootstrap per head, computes per-head GAE, and implements the §27.3 math: per-head advantage normalisation, fixed weights `w`, then `κ=1/std(A)` on the weighted sum. Value loss is unweighted. Per-head value loss and explained variance are logged.
+   - `morl/config.py` builds the three-term env with fixed reward-term weights and a runner whose algorithm is `morl:MultiHeadPPO`. `train_morl.py` is the CLI entry point and can load a BC actor only.
+   - `tests/test_morl_ppo.py` covers the `[T,E,3]` buffers + generator, the fixed-scale env/vector identity, and one real PPO iteration with a 3-output critic.
+
+   ```bash
+   PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run --with mjlab --with pytest python -m pytest tests/test_morl_gae.py tests/test_morl_ppo.py -q
+   # 7 passed
+   ```
+
 3. Checkpoint converter + `PreferenceCommand`.
 4. PCGrad.
 
 Before step 2, the reward-shape checks are confirmed: installed `process_env_step` receives `extras`, and the runner/logger reward path can remain scalar.
+
+### 27.11 Step-2 fixed reward scales (measured)
+
+Measured with the BC actor (`ur5e_bc/random_target_large/model_0.pt`) over full 300-step episodes on the three-term env, `scale_rewards_by_dt=False`, `std_fine=0.1`, `distance_weight=0.1`, no collision penalty (BC has zero collisions):
+
+| Objective | BC mean per step | BC 300-step return | Random-action mean per step | Rounded `s_c` | Env weight `1/s_c` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| success | `0.934` | `280.2` | `-0.019` | `1` | `1` |
+| energy | `-22.98` | `-6893.6` | `-1045.3` | `10` | `0.1` |
+| smooth | `-0.186` | `-55.7` | `-24.7` | `0.1` | `10` |
+
+The scaled per-step values at the BC operating point are therefore roughly `(0.93, -2.30, -1.86)`. `make_morl_env_cfg` applies `1/s_c` as the reward-term weight, so `get_reward_vector(env).sum(-1) == env.reward_buf` is unchanged.
+
+**Transient caveat.** The BC policy starts at home and the target is far, so the first ~20–50 steps have a large acceleration/energy transient (step 1: energy `-1022`, smooth `-11.8`). After the policy reaches the target, energy is ~`-0.6`/step and smooth ~`-1e-4`/step. The 300-step mean above is dominated by the long holding phase, as the contract specifies. Consequently the *initial* smooth/energy value losses are large; the pass criterion remains that per-head value loss decreases and explained variance exceeds `0.8` after training. If a head fails to learn, the first thing to test is a transient-inclusive scale (e.g. p95 instead of mean), not dynamic normalisation.
+
+**Collision folding.** `r_success` now accepts `collision_weight`, `sensor_name`, and `force_threshold`. The MORL env sets `collision_weight=0.5`, so the success component is `r_success - 0.5 * r_self_collision`, there is no fourth reward term, and `vector.sum == reward_buf`. The success gate keeps the separate `-0.5` term because `collision_weight` defaults to `0.0`.
+
+Fixed weights are passed to `MultiHeadPPO` as `reward_weights` and normalised inside the algorithm. `train_morl.py --fixed-lambda 0.6 0.2 0.2` is the fixed-preference baseline; step 3 replaces this with per-episode λ.

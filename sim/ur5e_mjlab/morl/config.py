@@ -1,0 +1,136 @@
+"""Config helpers for the fixed-weight multi-head MORL baseline (step 2).
+
+The env keeps exactly the three MOMDP reward terms so
+`get_reward_vector(env).sum(-1) == env.reward_buf` still holds. Fixed
+per-objective scales are applied as reward-term **weights** (README §27.6),
+and the self-collision penalty is folded into the success component.
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict
+
+from mjlab.rl import (
+  MjlabOnPolicyRunner,
+  RslRlModelCfg,
+  RslRlOnPolicyRunnerCfg,
+  RslRlPpoAlgorithmCfg,
+)
+
+from reaching_env_cfg import (
+  SELF_COLLISION_SENSOR,
+  make_ur5e_reaching_env_cfg,
+)
+
+# Fixed constants measured once from the BC policy over full 300-step
+# episodes (README §27.6). Per-step magnitudes at that operating point:
+#   success 0.934, energy -22.98, smooth -0.186
+# Round each to a power of 10 and divide the reward term by it.
+MORL_REWARD_SCALES: dict[str, float] = {
+  "success": 1.0,
+  "energy": 10.0,
+  "smooth": 0.1,
+}
+MORL_REWARD_WEIGHTS: dict[str, float] = {
+  name: 1.0 / scale for name, scale in MORL_REWARD_SCALES.items()
+}
+
+# Success-gate kernel settings, reused by the MORL env so λ=(1,0,0) is the
+# same task the BC policy was trained on.
+SUCCESS_STD = 0.5
+SUCCESS_STD_FINE = 0.1
+SUCCESS_DISTANCE_WEIGHT = 0.1
+SELF_COLLISION_WEIGHT = 0.5
+
+
+def make_morl_env_cfg(num_envs: int = 1, play: bool = False):
+  """Three-objective env with fixed rescaling and safety folded into success.
+
+  `r_success` subtracts `0.5 * r_self_collision` internally, so the reward
+  vector is `(success, energy, smooth)` with no fourth term. Weights are
+  `1 / s_c`; the resulting per-step scales are all O(1) near the BC policy.
+  """
+  cfg = make_ur5e_reaching_env_cfg(num_envs=num_envs, play=play)
+  cfg.scale_rewards_by_dt = False
+
+  terms = tuple(cfg.rewards)
+  expected = ("success", "energy", "smooth")
+  if terms != expected:
+    raise ValueError(f"MORL env expects reward terms {expected}, got {terms}")
+
+  success = cfg.rewards["success"]
+  success.params.update(
+    std=SUCCESS_STD,
+    std_fine=SUCCESS_STD_FINE,
+    distance_weight=SUCCESS_DISTANCE_WEIGHT,
+    collision_weight=SELF_COLLISION_WEIGHT,
+    sensor_name=SELF_COLLISION_SENSOR,
+    force_threshold=5.0,
+  )
+
+  for name, weight in MORL_REWARD_WEIGHTS.items():
+    cfg.rewards[name].weight = weight
+
+  return cfg
+
+
+def make_morl_runner_cfg(
+  *,
+  seed: int = 42,
+  steps_per_env: int = 24,
+  iterations: int = 100,
+  init_std: float = 0.05,
+  entropy_coef: float = 0.0,
+  learning_rate: float = 3e-4,
+  num_learning_epochs: int = 5,
+  num_mini_batches: int = 4,
+  experiment_name: str = "ur5e_morl",
+  run_name: str = "cpu",
+) -> RslRlOnPolicyRunnerCfg:
+  """Use the installed runner with `MultiHeadPPO` instead of stock PPO."""
+  return RslRlOnPolicyRunnerCfg(
+    seed=seed,
+    num_steps_per_env=steps_per_env,
+    max_iterations=iterations,
+    save_interval=50,
+    experiment_name=experiment_name,
+    run_name=run_name,
+    logger="tensorboard",
+    upload_model=False,
+    actor=RslRlModelCfg(
+      hidden_dims=(128, 128),
+      distribution_cfg={
+        "class_name": "GaussianDistribution",
+        "init_std": init_std,
+        "std_type": "scalar",
+      },
+    ),
+    critic=RslRlModelCfg(hidden_dims=(128, 128)),
+    algorithm=RslRlPpoAlgorithmCfg(
+      class_name="morl:MultiHeadPPO",
+      learning_rate=learning_rate,
+      num_learning_epochs=num_learning_epochs,
+      num_mini_batches=num_mini_batches,
+      gamma=0.99,
+      lam=0.95,
+      entropy_coef=entropy_coef,
+    ),
+  )
+
+
+def make_morl_runner(
+  env,
+  runner_cfg: RslRlOnPolicyRunnerCfg,
+  log_dir,
+  device: str,
+  reward_weights: list[float] | tuple[float, ...] | None = None,
+) -> MjlabOnPolicyRunner:
+  """Build the runner and inject fixed component weights into the alg cfg.
+
+  `reward_weights` is the preference vector `w` (summed to 1 inside
+  `MultiHeadPPO`). Step 3 replaces the fixed vector with per-episode λ.
+  """
+  cfg = asdict(runner_cfg)
+  if reward_weights is not None:
+    cfg["algorithm"]["reward_weights"] = list(reward_weights)
+  return MjlabOnPolicyRunner(env, cfg, str(log_dir), device)
