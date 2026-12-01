@@ -10,6 +10,7 @@ This README records **what has been built so far, how it works, what was measure
 
 | Stage | Status |
 | --- | --- |
+| 4-month plan (`docs/4-month-plan.md`) | Added locally (user-provided, paper-validated; gitignored as a personal planning note) |
 | Design spec (`docs/momdp_spec.md`) | Done |
 | Vendored GCR-PPO implementation (`algorithms/rsl_rl_gcr_ppo/`) | Done, **not yet wired into mjlab** |
 | UR5e entity / MJCF / viewers in mjlab | Done |
@@ -24,6 +25,9 @@ This README records **what has been built so far, how it works, what was measure
 Git history:
 
 ```text
+435badb  Add CLI, tensor-shape, lifecycle, and GCR-PPO integration detail to README
+29669bc  Expand README with deep implementation and reproduction details
+a52bfab  Rewrite README with detailed implementation and results log
 e39387e  Validate energy/smooth gates and fix reward-vector scaling
 4f020cc  Add UR5e single-objective reaching gate
 5dc470d  Add UR5e reaching env: ReachingCommand, observations, MO reward-vector helper, smoke test
@@ -44,7 +48,7 @@ Working tree is clean. Logs and checkpoints live under `/home/rahat/log/rsl_rl/`
 algorithms/rsl_rl_gcr_ppo/   Vendored GCR-PPO (multi-head critic, vector returns) — for MORL stage
 docs/
   momdp_spec.md              Objectives, preference simplex Ω, CMDP bounds, implementation notes
-                             (references a `4-month-plan.md` that is not present in this checkout)
+  4-month-plan.md            User-provided paper-validated 4-month schedule (local, gitignored planning note)
 sim/ur5e_mjlab/              All current simulation/training/eval code
   reaching_env_cfg.py        ManagerBasedRlEnvCfg for the reaching task
   ur5e_constants.py          UR5e entity config
@@ -916,3 +920,52 @@ Current implementation status: only the soft self-collision penalty exists. No E
 | Reward scaling | Keep raw scales + `acc_scale=1e4`, `scale_rewards_by_dt=False`. | GCR `kappa` handles advantage ratios; value heads still see raw magnitudes. |
 | Safety | Defer CMDP; keep only self-collision penalty. | Avoid mixing constraint learning into the first MORL baseline. |
 | Evaluation | Fixed preference grid + success gate check. | Need a interpretable trade-off before adding vision/safety. |
+
+---
+
+## 25. Mapping this work to the 4-month plan
+
+The user-provided plan now lives at `docs/4-month-plan.md` (kept locally — `.gitignore` intentionally excludes `4-month-plan.md` as a personal planning note). It is the authoritative schedule; `docs/momdp_spec.md` is the technical companion for objectives/preferences/safety. Here is where the current checkout actually stands against it.
+
+| Plan phase / week | Planned deliverable | Current status in this repo |
+| --- | --- | --- |
+| **M1 W1** (sim) | Clone GCR-PPO fork; load UR5 + RGB-D; verify joint control + rendering | **Partial (sim only).** GCR-PPO vendored (`74f395e`), UR5 entity/MJCF + Viser rendering + joint control working. No RGB-D camera. |
+| **M1 W1** (real) | Bring up real UR5 + RGB-D, E-stop check | Not started in this checkout. |
+| **M1 W2** (sim/real) | Camera-to-robot calibration + hand-eye | Not started. |
+| **M1 W3** (sim/real) | Depth → point cloud → FPS 512 pts → DP3 forward pass | Not started; observations are proprioceptive only. |
+| **M1 W4** | Visual PPO >90% success; first real deployment | Not started. The success gate we passed is **proprioceptive IK→BC**, not visual PPO. |
+| **M2 W1** | Define MOMDP, vector rewards, Ω, CMDP safety bounds | **Done on paper + sim.** `docs/momdp_spec.md`, 3 reward terms, vector-reward helper, Ω specified. CMDP values specified but not enforced. |
+| **M2 W2** | Reward functions learnable by single-objective PPO; dynamic variants; real trajectories | **Sim gates done; dynamic/real missing.** Success/energy/smooth learnability validated (§5). No moving-obstacle/moving-target variant; no real trajectory recording. |
+| **M2 W2** (demo fallback) | Scripted / auto-generated trajectories | **Done in sim.** Closed-loop IK demo generation replaces teleop and is the documented fallback under the plan's demo-bottleneck guardrail. |
+| **M2 W3** | Multi-head critic + component-wise GAE + ratio-preserving advantage normalisation | **Code vendored, not integrated.** `compute_returns_multi`, `kappa`, and `update_multihead` exist in `algorithms/rsl_rl_gcr_ppo/`; adapter plan in §21. No per-head convergence curve yet. |
+| **M2 W4** | Asymmetric PCGrad; compare vs scalarized-PPO on hypervolume | **Code vendored, not integrated.** `apply_pcgrad` and task/penalty masks exist; no hypervolume evaluation yet. Scalarized-PPO comparison so far is only the single-objective gate sweep. |
+| **M3 W1** | Preference conditioning with `I(λ)=λ^p` + angle loss | Not started; open decisions in §24. |
+| **M3 W2** | Preference-conditioned diffusion policy, DP3 backbone, receding horizon | Not started. MLP actor is the only policy backbone so far. |
+| **M3 W3** | CMDP safety layer (collision/velocity/workspace) | Not started; only the soft self-collision penalty exists. |
+| **M3 W4** | Full pipeline + real static deployment | Not started. |
+| **M4 W1–W4** | Pareto experiments, 2 ablations, sim-to-real, paper submission | Not started. |
+
+### Current position relative to the plan
+
+We are effectively at **Month 2 Weeks 1–2 complete**, with **Month 2 Weeks 3–4 as the immediate next work**. The next action — wiring GCR-PPO to the vector reward — is exactly the M2 W3 deliverable.
+
+### Deliberate deviations so far
+
+- **Proprioceptive before visual.** We validated the MOMDP with a 24-dim proprioceptive observation instead of starting with DP3. This matches the plan's risk guardrail that the MLP actor can ship first and diffusion can be swapped later, but it means M1's visual-PPO/real-deployment milestone is still outstanding.
+- **mjlab, not IsaacLab.** The plan names IsaacLab; this checkout uses mjlab/MuJoCo-Warp on CPU. The vendored GCR-PPO is rsl_rl-based, so the adapter path is still viable (§21).
+- **Static reaching only.** Dynamic target/obstacle variants from M2 W2 are specified but not implemented.
+- **IK demos instead of teleop/DP3 demos.** This satisfies the demo-bottleneck guardrail and already supplies the BC baseline.
+- **No real-robot track yet.** All results are sim/CPU with fixed seeds.
+
+### Plan guardrails already relevant
+
+- **Demo bottleneck:** mitigated — IK demos are scripted and already produced the passing BC checkpoint.
+- **Diffusion slips:** fallback is explicit — ship the MLP actor first; it is already working.
+- **Hardware stalls:** sim-only is acceptable for the paper; real UR5 is supplementary.
+- **Never reimplement baselines:** PGMORL + Envelope should be run from MORL-Baselines v1.1.0, not reimplemented here.
+- **Metric priority:** hypervolume first; keep safety-violation rate; drop sparsity/entropy only if GPU time is tight.
+
+### Venue target
+
+- Post **arXiv** first to establish priority.
+- Primary target: **IEEE RA-L**, rolling monthly, 3–4 month decision window.
