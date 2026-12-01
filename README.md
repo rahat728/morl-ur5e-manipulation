@@ -44,7 +44,7 @@ Working tree is clean. Logs and checkpoints live under `/home/rahat/log/rsl_rl/`
 algorithms/rsl_rl_gcr_ppo/   Vendored GCR-PPO (multi-head critic, vector returns) — for MORL stage
 docs/
   momdp_spec.md              Objectives, preference simplex Ω, CMDP bounds, implementation notes
-  4-month-plan.md            Overall schedule
+                             (references a `4-month-plan.md` that is not present in this checkout)
 sim/ur5e_mjlab/              All current simulation/training/eval code
   reaching_env_cfg.py        ManagerBasedRlEnvCfg for the reaching task
   ur5e_constants.py          UR5e entity config
@@ -683,3 +683,236 @@ actor.eval()
 - All results are CPU, fixed seeds, and specific mjlab/Warp versions in the `uv` environment; exact floats may shift slightly under a different environment.
 - Viewer sessions are transient background processes and must be restarted after a machine reboot.
 - The reward vector is now correct, but the multi-head GCR-PPO trainer has not consumed it yet; that integration is the open item.
+
+---
+
+## 18. Exact CLI argument reference
+
+Defaults are from the scripts themselves. Run from `sim/ur5e_mjlab/` with `uv run --with mjlab python <script> ...`.
+
+### `generate_ik_demos.py`
+
+| Flag | Default | Meaning |
+| --- | --- | --- |
+| `--episodes` | `20` | Number of episodes. |
+| `--steps-per-episode` | `120` | Expert steps per episode. |
+| `--num-envs` | `16` | Parallel envs. |
+| `--device` | `cpu` | Sim device. |
+| `--seed` | `42` | Env + sampling seed. |
+| `--output` | `/home/rahat/log/rsl_rl/ur5e_demos/random_target.pt` | Output `.pt`. |
+| `--fixed-target` | off | Use `(0.4, 0, 0.3)` instead of the random box. |
+| `--ik-iters` | `25` | DLS max iterations. |
+| `--ik-tol` | `1e-4` | Position-error early-stop tolerance. |
+| `--ik-damping` | `0.05` | DLS damping λ. |
+| `--posture-gain` | `0.02` | Home-pose null-space bias. |
+| `--ik-max-step` | `0.2` | Per-iteration rad clip. |
+| `--force-threshold` | `5.0` | Self-collision force threshold. |
+
+### `behavior_clone.py`
+
+| Flag | Default | Meaning |
+| --- | --- | --- |
+| `--demos` | required | Demo `.pt` from IK generator. |
+| `--output-dir` | `/home/rahat/log/rsl_rl/ur5e_bc/<timestamp>` | Where `model_0.pt` and `bc_history.json` go. |
+| `--epochs` | `25` | Supervised epochs. |
+| `--batch-size` | `256` | Minibatch size. |
+| `--lr` | `1e-3` | Adam learning rate. |
+| `--weight-decay` | `1e-5` | Adam weight decay. |
+| `--device` | `cpu` | Device. |
+| `--seed` | `42` | Split/shuffle seed. |
+| `--bc-std` | `0.05` | Initial actor log-std written into checkpoint. |
+| `--eval-steps` | `150` | Deterministic rollout length after training. |
+
+### `train_single_objective.py`
+
+| Flag | Default | Meaning |
+| --- | --- | --- |
+| `--objective` | `success` | One of `success`, `energy`, `smooth`. |
+| `--iterations` | `100` | **Target total** iterations. |
+| `--num-envs` | `8` | Parallel envs. |
+| `--steps-per-env` | `24` | Rollout length per env per iteration. |
+| `--device` | `cpu` | Device. |
+| `--seed` | `42` | Runner/env seed. |
+| `--init-std` | `0.3` | Actor Gaussian initial std. |
+| `--entropy-coef` | `0.001` | Entropy bonus. |
+| `--learning-rate` | `3e-4` | Adam learning rate. |
+| `--num-learning-epochs` | `5` | PPO epochs per update. |
+| `--num-mini-batches` | `4` | Minibatches per epoch. |
+| `--std-fine` | `0.1` | Success fine kernel override. |
+| `--distance-weight` | `0.1` | Success distance-term override. |
+| `--self-collision-weight` | `0.5` | Collision penalty magnitude. |
+| `--fixed-target` | off | Switch command to fixed target. |
+| `--resume` | `None` | Full runner checkpoint to resume from. |
+
+### `evaluate_policy.py` / `evaluate_objective.py`
+
+| Flag | Default (`evaluate_policy` / `evaluate_objective`) | Meaning |
+| --- | --- | --- |
+| `--checkpoint` | required | Checkpoint path. |
+| `--objective` | `success` (`evaluate_objective` only) | Which objective's env/reward to load. |
+| `--steps` | `150` / `150` | Rollout horizon. |
+| `--num-envs` | `4` / `8` | Parallel envs. |
+| `--device` | `cpu` / `cpu` | Device. |
+| `--seed` | `42` / `42` | Env seed. |
+| `--fixed-target` | off / off | Use fixed target instead of random box. |
+
+### `view_policy.py` / `smoke_test_env.py`
+
+| Script / flag | Default | Meaning |
+| --- | --- | --- |
+| `view_policy.py --checkpoint-dir` | required | Directory scanned by the GUI checkpoint selector. |
+| `view_policy.py --checkpoint` | latest in dir | Explicit checkpoint to load at startup. |
+| `view_policy.py --device` | `cpu` | Device. |
+| `view_policy.py --port` | `8080` | Viser HTTP port. |
+| `view_policy.py --random-target` | off | Resample target each episode; without it target is fixed. |
+| `smoke_test_env.py --device` | `cuda:0` | Must pass `--device cpu` on this machine. |
+| `smoke_test_env.py --num-envs` | `8` | Parallel envs. |
+| `smoke_test_env.py --steps` | `100` | Rollout length per condition. |
+
+---
+
+## 19. Tensor shapes through the pipeline
+
+| Stage / object | Shape | Notes |
+| --- | --- | --- |
+| Actor observation | `[B, 24]` | 6+6+3+3+6 as described in §3.3. |
+| Critic observation | `[B, 24]` | Same as actor in the current env; no privileged state. |
+| Action | `[B, 6]` | Joint-position offset, scaled by `ACTION_SCALE`. |
+| IK demo `obs` | `[N, 24]` | Only collision-free steps are kept. |
+| IK demo `actions` | `[N, 6]` | `(q_goal - q_home) / ACTION_SCALE`. |
+| IK demo `target_pos_b`, `joint_pos`, `expert_joint_goal` | `[N, 3]`, `[N, 6]`, `[N, 6]` | Saved for debugging/inspection. |
+| IK demo `ik_error` | `[N]` | Final position error of the DLS solve. |
+| BC DataLoader batch | `[256, 24]` → `[256, 6]` | MSE between actor output and expert action. |
+| Gate reward vector | `[B, 1]` | Gate env has one active reward term (success also has collision penalty). |
+| Full MOMDP reward vector | `[B, 3]` | Only in `smoke_test_env.py` / future MORL env, order `success, energy, smooth`. |
+| Stock PPO rollout rewards | `[T, E, 1]` | `T=24`, `E=8` defaults. |
+| GCR-PPO rollout rewards | `[T, E, 3]` | What the vendored runner expects when `multihead=True`. |
+| GCR-PPO critic output | `[B, 3]` | One value head per objective. |
+| GCR-PPO component advantages | `[T, E, 3]` | Centered and scaled by `kappa`; `advantages` is the normalised sum for legacy paths. |
+| Deterministic eval `TensorDict` | `[E, 24]` | Only the `"actor"` group is passed to the policy. |
+| Viewer | `[1, 24]` → `[1, 6]` | Single env, clean observations. |
+
+With the gate defaults, one PPO iteration collects `24 × 8 = 192` transitions. The energy/smooth 100-iteration runs therefore used **19,200 transitions**; the 300-iteration success finetune used **57,600**.
+
+---
+
+## 20. Environment step lifecycle
+
+What happens on each `env.reset()` / `env.step(action)`:
+
+1. **Reset events**
+   - `reset_base`: root pose/velocity ranges are empty, so each env origin stays fixed.
+   - `reset_robot_joints`: joint position and velocity offsets are zero, so the robot starts at the `home` keyframe.
+   - `ReachingCommand._resample_command`: clears `episode_success`, samples the target (fixed or uniform box), and offsets it by `env_origins[env_ids]`.
+2. **Observation computation**
+   - `joint_pos_rel`, `joint_vel_rel`, `target_pos_b`, `ee_to_target_b`, `last_action`.
+   - Actor group gets uniform noise during training; critic group never does.
+3. **Action application**
+   - `JointPositionActionCfg` converts the 6-dim action into a joint position target around `default_joint_pos`.
+   - The physics advances 4 substeps of `0.005 s` per `0.02 s` policy step.
+4. **Command metrics**
+   - `position_error = ||target_pos - site_pos_w||`.
+   - `at_goal = error < 0.05`.
+   - `episode_success = max(previous, at_goal)` so it is sticky for the episode.
+5. **Reward computation**
+   - `RewardManager.compute(dt)` evaluates active terms, applies weight and optional `dt` scaling, sums into `reward_buf`, and writes the unscaled rate into `_step_reward`.
+   - Gate configs set `scale_rewards_by_dt=False`, so `reward_buf` equals the raw weighted term.
+   - `get_reward_vector(env)` reads `_step_reward` and reapplies the correct scale.
+6. **Termination**
+   - Only `time_out` at 300 policy steps (6 s). No safety termination.
+7. **Eval/viewer difference**
+   - `play=True` disables observation corruption and is used for all deterministic checks and visual confirmation.
+
+---
+
+## 21. GCR-PPO integration map (concrete)
+
+The vendored code in `algorithms/rsl_rl_gcr_ppo/` is already multi-head; here is exactly what it expects and what still has to be adapted.
+
+### 21.1 What the vendored runner expects
+
+From `rsl_rl/runners/on_policy_runner.py`:
+
+- construct with `multihead=True`, plus optional `pcgrad=True`, `pcgradfull=False`;
+- env must expose either `env.unwrapped.reward_components` or `env.unwrapped.cfg.reward_components` → set to **3**;
+- env must expose `reward_component_names` → `["success", "energy", "smooth"]`;
+- env must expose `reward_component_task_rew` → `["success"]` so energy/smooth are treated as **penalty** heads in PCGrad;
+- `env.step()` must return `rewards` with shape `[B, 3]`. The runner does `rewards.sum(dim=1, keepdim=True)` only when `reward_components == 1`; otherwise it passes the vector through;
+- `ActorCritic` is constructed with `num_reward_components=3`, so its critic final layer has 3 outputs while the actor still has 6;
+- `compute_returns_multi()` and `update_multihead()` are used instead of the scalar paths.
+
+### 21.2 What the algorithm does with the vector
+
+From `rsl_rl/algorithms/ppo.py` and `storage/rollout_storage.py`:
+
+- per-component GAE:
+  `δ_c = r_c + (1-done) γ V_c(s') - V_c(s)`, then `A_c = δ_c + (1-done) γ λ A_c`;
+- advantages are centered per component, then multiplied by a scalar
+  `kappa = 1 / sqrt(Var(Σ_c X_c))`, preserving the relative scale of the three components;
+- per-component surrogate losses are `max(-A_c · ratio, -A_c · clip(ratio))` and summed;
+- value loss is summed across the 3 heads;
+- with PCGrad, gradients are computed separately for each surrogate head via `torch.autograd.grad`, then:
+  - task heads (`success`) are projected against other task heads when gradients conflict (`dot < 0`);
+  - penalty heads (`energy`, `smooth`) are projected against task heads only;
+  - projected gradients are summed, value and entropy gradients are added separately, then `clip_grad_norm_(..., 1.0)` and AdamW step.
+
+TensorBoard scalars already exist for `Loss/ValueLoss/Component_<name>`, `Loss/SurrogateLoss/Component_<name>`, `Advantage/Head_<name>`, and gradient-norm/angle diagnostics.
+
+### 21.3 Adapter work still required
+
+1. **Vector-reward wrapper.** mjlab's `RslRlVecEnvWrapper` currently returns a scalar reward. Add a thin wrapper that returns `torch.cat([get_reward_vector(env)], dim=-1)` shaped `[B, 3]` as the `rewards` field, while keeping the mjlab env internals untouched.
+2. **Config plumbing.** Expose `reward_components`, `reward_component_names`, `reward_component_task_rew`, `multihead`, `pcgrad`, `pcgradfull` in a new MORL runner config builder (do not overload the single-objective `make_runner_cfg`).
+3. **Preference conditioning.** The vendored runner has no `λ`. `docs/momdp_spec.md` specifies `Ω` and `I(λ)=λ^p`; we still need to decide whether to:
+   - append `λ` to actor+critic observations (`24 → 27`), or
+   - condition only the critic, or
+   - use a separate learned conditioning module.
+   Appending to the actor breaks direct loading of the 24-input BC checkpoint, so either re-run BC with λ-augmented observations or add a zero-initialised projection that maps the old 24-dim actor into the new input space.
+4. **Checkpoint compatibility.** The BC actor weights are compatible with the new actor **only if the input dimension stays 24**. The single-objective critic has 1 output and is not compatible with the 3-head critic. Plan to load actor-only and randomly initialise the critic.
+5. **Reward-scale sanity.** The GCR `kappa` normalises advantage ratios, but each value head still regresses its own raw reward scale. Keep `acc_scale=1e4` and `scale_rewards_by_dt=False` until curves show a reason to change.
+6. **Evaluation.** Add fixed-preference evaluations (e.g. `λ = (1,0,0)`, `(0,1,0)`, `(0,0,1)`, `(1/3,1/3,1/3)`) and report all three objective returns plus the success gate, before claiming a MORL baseline.
+
+---
+
+## 22. CMDP safety specification detail
+
+From `docs/momdp_spec.md` (specified, **not implemented**):
+
+| Bound | Value | Source status |
+| --- | --- | --- |
+| EE velocity | `< 0.43 m/s` | Confirmed: Chi et al., RSS 2023, *Diffusion Policy*, arXiv 2303.04137, Appendix D.0.1. |
+| Table clearance | `≥ 1 cm above table` | Confirmed: same source. |
+| Control rate | `125 Hz EE-space, interpolated from 10 Hz command` | Confirmed: same source. |
+| Collision margin `D_safe` | `0.05 m`, static v1 | **Our own design choice**, not from a cited paper. |
+
+`D_safe` rationale from the spec:
+
+- POVNav (Pushp et al.) defines the constraint only symbolically as `d(s_t, O_t) ≥ D_safe` and computes the margin at runtime from robot geometry/camera parameters; it does **not** contain a fixed numeric constant.
+- The D456 camera's stated depth accuracy is `< 2%` at `4 m`; inside the UR5e workspace (< 1 m) noise is only a few millimetres, so sensor noise is not the binding constraint.
+- `0.05 m` is a conservative starting point with headroom above noise.
+- Planned refinement: `D_safe(v) = D_min + k·v` after real stopping-distance measurements; this should be flagged in the paper as **our contribution**, not inherited.
+
+Current implementation status: only the soft self-collision penalty exists. No EE-velocity constraint, table-clearance constraint, or `D_safe` margin is enforced in training or evaluation.
+
+---
+
+## 23. Attribution and design-provenance notes
+
+- `algorithms/rsl_rl_gcr_ppo/` is vendored from rsl_rl (ETH Zurich / NVIDIA), BSD-3-Clause, with `LICENSE` and `NOTICE.md` preserved.
+- The multi-head critic, vector-return storage, and PCGrad code are from that vendored implementation; we have **not** authored or modified those algorithms yet.
+- Reward formulas in `mdp/rewards.py` are explicitly our design, following mjlab manipulation reward conventions. `docs/momdp_spec.md` labels them "proposed, not yet paper-verified" and says to sanity-check them against de Heuvel et al. (IROS 2025) and He et al. (PRC-CMORL, Neurocomputing 2023) before finalising.
+- The preference-simplex convention matches MORL-Baselines / de Heuvel et al.; the power transform `I(λ)=λ^p` is our empirical choice, not paper-derived.
+- `D_safe = 0.05 m` is our own design choice; cited velocity/clearance bounds are from Diffusion Policy.
+
+---
+
+## 24. Open decisions before the MORL baseline
+
+| Decision | Current leaning | Why it matters |
+| --- | --- | --- |
+| Preference sampling | Start with uniform Dirichlet over Ω; spec suggests HER-over-preferences later. | HER-over-preferences needs hindsight relabelling infrastructure not present yet. |
+| Power transform `p` in `I(λ)=λ^p` | Start `p=1`, sweep later. | Changes how sharply preferences favour one objective. |
+| Where to inject `λ` | Critic-only first, actor later if needed. | Critic-only preserves the 24-input BC actor; actor conditioning requires re-BC or an adapter. |
+| Task vs penalty heads | `success` task; `energy`, `smooth` penalties. | Matches PCGrad `reward_component_task_rew` semantics. |
+| Reward scaling | Keep raw scales + `acc_scale=1e4`, `scale_rewards_by_dt=False`. | GCR `kappa` handles advantage ratios; value heads still see raw magnitudes. |
+| Safety | Defer CMDP; keep only self-collision penalty. | Avoid mixing constraint learning into the first MORL baseline. |
+| Evaluation | Fixed preference grid + success gate check. | Need a interpretable trade-off before adding vision/safety. |
