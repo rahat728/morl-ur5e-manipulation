@@ -22,11 +22,20 @@ def get_reward_vector(env: ManagerBasedRlEnv) -> torch.Tensor:
   asserts this.
 
   Newer mjlab exposes the public `RewardManager.term_rewards`. Older
-  versions (incl. the one this repo was first developed against) only have
-  the private `_step_reward` buffer, filled as value/scale, so we rescale it.
+  versions only have the private `_step_reward` buffer, which always stores
+  the unscaled reward rate (`raw_value * weight`), so we must apply the same
+  dt scaling that `RewardManager.compute()` applied to `reward_buf`.
   Column order is `env.reward_manager.active_terms`.
   """
   rm = env.reward_manager
   if hasattr(rm, "term_rewards"):
     return rm.term_rewards
-  return rm._step_reward * getattr(rm, "_scale", env.step_dt)
+  # Older mjlab: `_step_reward` is the unscaled rate. Only multiply by dt when
+  # the manager was configured to scale rewards by dt; otherwise reward_buf
+  # used the raw rate directly.
+  if hasattr(rm, "_scale_by_dt"):
+    scale = env.step_dt if rm._scale_by_dt else 1.0
+    return rm._step_reward * scale
+  if hasattr(rm, "_scale"):
+    return rm._step_reward * rm._scale
+  return rm._step_reward * env.step_dt

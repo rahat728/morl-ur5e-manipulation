@@ -58,3 +58,28 @@ uv run --with mjlab python train_single_objective.py \
 The success gate is `position_error < 0.05 m` with non-zero
 `episode_success`. Energy/smooth objectives and MORL stay blocked until this
 gate passes.
+
+### 4. Single-objective gate results
+
+Use `evaluate_objective.py` for deterministic checks of any objective:
+
+```bash
+uv run --with mjlab python evaluate_objective.py \
+  --objective smooth \
+  --checkpoint /home/rahat/log/rsl_rl/ur5e_smooth_only/20261201_183707/model_99.pt \
+  --steps 150 --num-envs 8 --seed 42
+```
+
+Pass criteria and current records (CPU, 8 envs, 150 steps, seed 42 unless
+noted):
+
+| Objective | Pass criterion | Result |
+| --- | --- | --- |
+| `success` | final `position_error < 0.05 m` and `episode_success > 0` | BC `ur5e_bc/random_target_large/model_0.pt`, 16 envs x 150 steps, seeds 42-46: error `0.0125 m`, final/episode success `1.00/1.00`, self-collision `0.00` |
+| `energy` | finite reward with a clear reduction in `\|actuator_force * joint_vel\|` vs random actions; collapse toward zero action is expected for energy-only | `ur5e_energy_only/20261201_180209/model_99.pt`: reward `-3.32` vs random `-180.04`, mean joint vel `0.037` vs `0.780 rad/s`, no self-collision. Learnability passed; not a deployable task policy (`episode_success 0`). |
+| `smooth` | finite reward with reduced `sum(qddot^2)` vs random actions and no self-collision | `ur5e_smooth_only/20261201_183707/model_99.pt`: reward `-0.160` vs random `-16.51`, mean `qddot^2` `1412` vs `140944`, no self-collision. Learnability passed only after scaling the raw acceleration penalty by `acc_scale=1e4`; the unscaled penalty produced unstable `-1e7`-scale rewards and did not pass. |
+
+`mdp/mo_utils.get_reward_vector()` now respects the env's `scale_by_dt`
+setting, so `get_reward_vector(env).sum(-1) == env.reward_buf` for both scaled
+and unscaled configs. This is required before wiring the multi-head GCR-PPO
+critic.

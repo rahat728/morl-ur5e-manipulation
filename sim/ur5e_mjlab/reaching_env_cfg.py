@@ -153,7 +153,12 @@ def make_ur5e_reaching_env_cfg(
     "smooth": RewardTermCfg(
       func=ur5e_mdp.r_smooth,
       weight=1.0,
-      params={"asset_cfg": SceneEntityCfg("robot", joint_names=(".*",))},
+      params={
+        "asset_cfg": SceneEntityCfg("robot", joint_names=(".*",)),
+        # Raw ||qddot||^2 is ~1e4-1e5 per step under random actions. Scale it
+        # into the same rough range as success (~0-1) and energy (~-1 to -10).
+        "acc_scale": 1.0e4,
+      },
     ),
   }
 

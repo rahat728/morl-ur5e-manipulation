@@ -115,8 +115,15 @@ def r_energy(
 def r_smooth(
   env: ManagerBasedRlEnv,
   asset_cfg: SceneEntityCfg = _DEFAULT_ASSET_CFG,
+  acc_scale: float = 1.0,
 ) -> torch.Tensor:
-  """Negative joint-space jerk/acceleration penalty: -||qddot||^2.
+  """Scaled negative joint-space acceleration penalty: -||qddot||^2 / acc_scale.
+
+  Raw UR5e joint accelerations are large under position-controlled random
+  actions (~100 rad/s^2 per joint), so the unscaled sum of squares is ~1e4-1e5
+  per step. PPO then sees a value target orders of magnitude larger than the
+  success/energy objectives. `acc_scale` brings the term into the same rough
+  range as the other objectives; the env config sets it to 1e4.
 
   Direct analogue of mjlab's joint_velocity_hinge_penalty pattern, but
   penalizing acceleration magnitude unconditionally rather than only above
@@ -126,4 +133,4 @@ def r_smooth(
   """
   robot: Entity = env.scene[asset_cfg.name]
   joint_acc = robot.data.joint_acc[:, asset_cfg.joint_ids]
-  return -torch.sum(torch.square(joint_acc), dim=-1)
+  return -torch.sum(torch.square(joint_acc), dim=-1) / acc_scale
