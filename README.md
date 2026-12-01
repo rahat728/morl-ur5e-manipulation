@@ -18,7 +18,8 @@ This README records **what has been built so far, how it works, what was measure
 | Single-objective **success** learnability gate | **Passed** (IK → BC baseline) |
 | Single-objective **energy** learnability gate | Passed (expected near-still optimum) |
 | Single-objective **smooth** learnability gate | Passed after reward rescaling |
-| Multi-head GCR-PPO / preference-conditioned MORL | **Next** |
+| MORL plumbing: `MoVecEnvWrapper` + vector GAE helpers + tests | **Step 1 done** (4 tests pass) |
+| Multi-head GCR-PPO / preference-conditioned MORL | **Next** (storage/PPO subclasses) |
 | CMDP safety constraints | Deferred (Month 3) |
 | Vision / DP3 point-cloud policy | Deferred (after MORL baseline) |
 
@@ -58,6 +59,11 @@ sim/ur5e_mjlab/              All current simulation/training/eval code
     observations.py          target_pos_b, ee_to_target_b
     rewards.py               r_success, r_self_collision, r_energy, r_smooth
     mo_utils.py              get_reward_vector(env) for the future multi-head critic
+  morl/
+    vec_env.py               MoVecEnvWrapper: scalar reward_buf + extras["reward_vec"]
+    gae.py                   Vector-reward GAE helpers (per-head, timeout bootstrap)
+  tests/
+    test_morl_gae.py         GAE invariants + wrapper vector/scalar consistency
   single_objective_setup.py  Shared env/runner config for all gate runs
   generate_ik_demos.py       Closed-loop IK expert → (obs, action) dataset
   behavior_clone.py          BC pretraining → PPO-compatible checkpoint
@@ -1042,7 +1048,7 @@ Proposed commands:
 
 ```bash
 uv run --with mjlab python smoke_test_env.py --device cpu
-uv run --with mjlab python -m pytest tests/test_morl_gae.py
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run --with mjlab --with pytest python -m pytest tests/test_morl_gae.py -q
 uv run --with mjlab python train_morl.py --fixed-lambda 1 0 0 --device cuda:0 --num-envs 2048
 uv run --with mjlab python evaluate_morl.py --checkpoint ... --lambda-grid simplex4 --episodes 64 --seeds 42 43 44 45 46
 ```
@@ -1138,7 +1144,14 @@ Add it in the runner subclass: per head, `1 - Var(R_c - V_c) / Var(R_c)` over ea
 
 ### 27.10 Order of work
 
-1. `MoVecEnvWrapper` + `tests/test_morl_gae.py`, including a test that `process_env_step` bootstraps timeouts per head.
+1. **Done (2026-12-02):** `MoVecEnvWrapper` in `morl/vec_env.py`, vector-GAE helpers in `morl/gae.py`, and `tests/test_morl_gae.py`. Tests cover identical-head/scalar equivalence, `Σ_c A_c` vs GAE-of-sum, per-head timeout bootstrap, and wrapper scalar/vector consistency. Run from `sim/ur5e_mjlab/`:
+
+   ```bash
+   PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run --with mjlab --with pytest python -m pytest tests/test_morl_gae.py -q
+   # 4 passed
+   ```
+
+   `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1` is required on this machine because the system ROS `launch_testing` pytest plugin is incompatible with the pytest version in the uv env. The plugin is irrelevant to these tests.
 2. `MultiHeadRolloutStorage` + `MultiHeadPPO`, fixed weights, no PCGrad.
 3. Checkpoint converter + `PreferenceCommand`.
 4. PCGrad.
