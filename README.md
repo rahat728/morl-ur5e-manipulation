@@ -10,7 +10,7 @@ This README records **what has been built so far, how it works, what was measure
 
 | Stage | Status |
 | --- | --- |
-| 4-month plan (`docs/4-month-plan.md`) | Added locally (user-provided, paper-validated; gitignored as a personal planning note) |
+| 4-month plan (`docs/4-month-plan.md`) | Added (user-provided, paper-validated; committed on request) |
 | Design spec (`docs/momdp_spec.md`) | Done |
 | Vendored GCR-PPO implementation (`algorithms/rsl_rl_gcr_ppo/`) | Done, **not yet wired into mjlab** |
 | UR5e entity / MJCF / viewers in mjlab | Done |
@@ -48,7 +48,7 @@ Working tree is clean. Logs and checkpoints live under `/home/rahat/log/rsl_rl/`
 algorithms/rsl_rl_gcr_ppo/   Vendored GCR-PPO (multi-head critic, vector returns) — for MORL stage
 docs/
   momdp_spec.md              Objectives, preference simplex Ω, CMDP bounds, implementation notes
-  4-month-plan.md            User-provided paper-validated 4-month schedule (local, gitignored planning note)
+  4-month-plan.md            User-provided paper-validated 4-month schedule (Part A validation + Part B phases)
 sim/ur5e_mjlab/              All current simulation/training/eval code
   reaching_env_cfg.py        ManagerBasedRlEnvCfg for the reaching task
   ur5e_constants.py          UR5e entity config
@@ -925,7 +925,7 @@ Current implementation status: only the soft self-collision penalty exists. No E
 
 ## 25. Mapping this work to the 4-month plan
 
-The user-provided plan now lives at `docs/4-month-plan.md` (kept locally — `.gitignore` intentionally excludes `4-month-plan.md` as a personal planning note). It is the authoritative schedule; `docs/momdp_spec.md` is the technical companion for objectives/preferences/safety. Here is where the current checkout actually stands against it.
+The user-provided plan now lives at `docs/4-month-plan.md` and is committed to the repo (it was previously matched by a `.gitignore` personal-notes rule; that rule is now overridden for this file at the user's request). It is the authoritative schedule; `docs/momdp_spec.md` is the technical companion for objectives/preferences/safety. Here is where the current checkout actually stands against it.
 
 | Plan phase / week | Planned deliverable | Current status in this repo |
 | --- | --- | --- |
