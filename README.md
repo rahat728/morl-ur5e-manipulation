@@ -91,9 +91,13 @@ Machines: laptop = real UR5e control (ROS 2 Jazzy / MoveIt); lab PC = training. 
 `ReachingCommand` (`mdp/commands.py`):
 
 - `difficulty="random_per_episode"` by default: a target is sampled once per episode from a workspace box and held for the whole episode.
-- Timer is `60 s` (10× episode length), so resampling never happens mid-episode.
+  - Exact box, relative to each env origin: `x ∈ [0.3, 0.5] m`, `y ∈ [-0.2, 0.2] m`, `z ∈ [0.2, 0.4] m`.
+  - All 8 corners were checked reachable from the UR5e home pose with position-only IK (collision and EE orientation ignored, so this is a necessary but not sufficient reachability check).
+  - The sampled local target is offset by `env_origins[env_ids]` before being stored as `target_pos`.
+- Timer is `60 s` (10× episode length), so resampling never happens mid-episode. This is the **static** reaching task; a target that moves *within* an episode is explicitly a later benchmark variant and is not implemented.
 - `difficulty="fixed"` uses `(0.4, 0.0, 0.3)` m for deterministic debugging and the original fixed-target experiments.
-- Publishes `position_error = ||p_ee - p_target||` and `episode_success = (error < success_threshold)` where `success_threshold = 0.05 m`.
+- Publishes three metrics: `position_error = ||p_ee - p_target||`, `at_goal = (position_error < 0.05)`, and `episode_success = max over steps(at_goal)`. `episode_success` is reset to 0 on every command resample.
+- Debug visualisation draws a semi-transparent green sphere of radius `0.03 m` at the target (visible in the viewer).
 
 ### 3.3 Observations
 
@@ -107,7 +111,16 @@ Actor and critic both receive the same **proprioceptive-only** 24-dim observatio
 | `ee_to_target_b` (EE→target in base frame) | 3 | uniform ±0.01 m |
 | `actions` (last action) | 6 | none |
 
-`play=True` disables corruption, which is what all deterministic evals and viewers use. Vision/DP3 is explicitly a later stage.
+The two custom terms are needed because mjlab's built-in `target_position` observation only supports `LiftingCommand`/`MultiCubeLiftingCommand`, not a free-floating reaching target. Both are expressed in the robot base frame:
+
+```text
+target_pos_b  = quat_apply(quat_inv(root_link_quat_w), target_pos_w - root_link_pos_w)
+ee_to_target_b = quat_apply(quat_inv(root_link_quat_w), target_pos_w - ee_pos_w)
+```
+
+Since the UR5e base is fixed, this is a stable frame independent of EE orientation.
+
+`play=True` disables corruption, which is what all deterministic evals and viewers use. During training, actor observations are corrupted; critic observations are always clean. Vision/DP3 is explicitly a later stage.
 
 ### 3.4 Reward terms (`mdp/rewards.py`)
 
@@ -121,7 +134,8 @@ d = ||p_ee - p_target||
 ```
 
 Gate values: `std=0.5`, `std_fine=0.1`, `distance_weight=0.1`.
-Why: the original single coarse kernel gave almost no far-field gradient and was nearly flat at the 5 cm threshold; kernel-only PPO stalled around 0.35–0.43 m. The fine kernel preserves near-goal gradient and the distance term carries the policy through the mid-field.
+
+Numeric sanity check from `smoke_test_env.py`: at episode start the home-pose EE is ~`0.76 m` from a random target, so the coarse kernel alone gives `exp(-0.76²/0.5²) ≈ 0.10` while the fine kernel gives `≈1e-16`. At the 5 cm threshold the coarse kernel is `≈0.99` and the fine kernel `≈0.78`, so the average is `≈0.89`. That is why a two-scale kernel is needed: the coarse term provides far-field gradient, the fine term keeps gradient near the goal, and `-0.1*d` prevents the mid-field plateau. The original single coarse kernel left PPO stalled around 0.35–0.43 m after 300 iterations.
 
 **`r_energy`**:
 
@@ -137,9 +151,17 @@ Uses `actuator_force`, not `joint_torques`, because mjlab does not implement `jo
 r_smooth = -sum_i qddot_i² / acc_scale
 ```
 
-`acc_scale = 1e4`, set in `reaching_env_cfg.py`. Raw `sum(qddot²)` is ~`1e4–1e5` per step under random position-controlled actions, which made PPO's value target ~`-1e7` and unstable. Dividing by `1e4` brings it into the same range as success (≈0–1) and energy (≈−1 to −10).
+`acc_scale = 1e4`, set in `reaching_env_cfg.py`. Despite the docstring saying "jerk/acceleration", the implemented signal is joint **acceleration** (`robot.data.joint_acc`), not jerk. Raw measurements from the same env:
 
-**`r_self_collision`** — not one of the three MORL objectives, but a gate-time safety signal. A `ContactSensor` watches contacts *inside the robot subtree* (not ground contacts). With force history enabled, it counts substeps where contact force exceeds `5 N`. The success gate adds it with weight `-0.5` because PPO found a posture pushing `upper_arm_link` through `wrist_2_link` in 281/300 steps.
+| Action source | mean abs `qddot` | mean `sum(qddot²)` |
+| --- | --- | --- |
+| Zero actions | `0.017 rad/s²` | `0.03` |
+| Random actions (`N(0,0.2)`) | `104.94 rad/s²` | `140944` |
+| BC success policy | `7.48 rad/s²` | — |
+
+So the unscaled term was `~1e5` per step and made PPO's value target ~`-1e7` with value loss in the trillions. Dividing by `1e4` brings it into the same range as success (≈0–1) and energy (≈−1 to −10). The scaled gate policy ended at mean abs `qddot = 1.80 rad/s²` and `sum(qddot²) = 1412`.
+
+**`r_self_collision`** — not one of the three MORL objectives, but a gate-time safety signal. A `ContactSensor` watches contacts *inside the robot subtree* (not ground contacts), using `subtree` match mode on `base` for both primary and secondary. With force history enabled, `force_history` has shape `[B, N, H, 3]`; the term computes `norm(..., dim=-1)`, marks any contact above `5 N`, and sums over the `H` history substeps, returning a non-negative count. The success gate adds it with weight `-0.5` because PPO found a posture pushing `upper_arm_link` through `wrist_2_link` in 281/300 steps. This is a penalty only — we deliberately did **not** add an early termination for it.
 
 Terminations: only `time_out`. CMDP safety terminations are deliberately not faked yet.
 
@@ -153,7 +175,25 @@ Older mjlab versions store only `_step_reward`, which is the **unscaled** rate (
 - else if legacy `_scale` exists → use that,
 - else fall back to `env.step_dt`.
 
-`smoke_test_env.py --device cpu` now asserts `get_reward_vector(env).sum(-1) == env.reward_buf` for both scaled and unscaled configs. This correctness is a prerequisite for the multi-head critic.
+The installed mjlab `RewardManager.compute(dt)` makes this concrete:
+
+```text
+scale = dt if scale_by_dt else 1
+value = raw_term * weight * scale
+reward_buf += value
+_step_reward[:, i] = value / scale      # always the unscaled rate
+```
+
+So the helper must reapply `scale` only when `scale_by_dt` is true; multiplying by `dt` unconditionally (the old bug) made the vector `dt` times too small in gate configs.
+
+`smoke_test_env.py --device cpu` now asserts `get_reward_vector(env).sum(-1) == env.reward_buf` (max gap `0.00e+00`) for both scaled and unscaled configs, checks shape `[steps, num_envs, 3]` and finiteness, and verifies that random actions are penalised more than holding home. Example per-term means under the default dt-scaled config:
+
+| Rollout | `success` | `energy` | `smooth` |
+| --- | --- | --- | --- |
+| Hold home (zero actions) | `2.48e-3` | `-2.57e-3` | `-7.48e-8` |
+| Random actions | `2.69e-3` | `-2.11e1` | `-5.00e-1` |
+
+This correctness is a prerequisite for the multi-head critic.
 
 ---
 
@@ -177,11 +217,12 @@ Plain PPO from scratch plateaued at ~0.35–0.43 m on the fixed target. The succ
 
 `generate_ik_demos.py` implements a damped least-squares position IK solver on a standalone MuJoCo UR5e model:
 
-- Jacobian from `attachment_site`;
-- solve `(J Jᵀ + λ²I) Δq = Jᵀ e`;
-- null-space bias toward home with `posture_gain=0.02` to avoid folded configurations;
-- clip steps to `0.2 rad`, clamp to the same 90%-of-range joint limits mjlab uses;
-- wrap solutions to the branch nearest the current `q`.
+- Jacobian from `attachment_site` computed on a standalone compiled MuJoCo model;
+- solve `(J Jᵀ + λ²I) Δq = Jᵀ e`, with `damping=0.05`, `max_iters=25`, `tol=1e-4`;
+- null-space bias toward home with `posture_gain=0.02` to avoid folded configurations:
+  `Δq += posture_gain * (I - J⁺J)(q_home - q)`;
+- clip each step to `±0.2 rad`, then clamp to the same 90%-of-range joint limits mjlab uses (unlimited joints stay unlimited);
+- wrap each solved angle to the `2π` branch nearest the current `q` before clamping, so IK does not jump to an equivalent folded solution.
 
 At **every policy step**, the expert re-solves IK from the robot's *current* joint state to the *current* target (closed loop), converts the joint goal to an action via `(q_goal - q_home) / ACTION_SCALE`, steps the real env, and discards samples where `r_self_collision > 0`.
 
@@ -199,17 +240,20 @@ uv run --with mjlab python generate_ik_demos.py \
 
 Drop `--fixed-target` for the random workspace box (this is what produced the passing baseline demonstrations).
 
+Defaults if omitted: 20 episodes × 120 steps × 16 envs, seed 42, output `/home/rahat/log/rsl_rl/ur5e_demos/random_target.pt`. During generation the script prints per-episode mean IK error, mean tracking error, and the running `skipped/total` collision count, then saves `meta.skipped_collision_steps` alongside the data.
+
 ### 4.3 Step 2 — behavior cloning
 
 `behavior_clone.py`:
 
-- loads demos, 90/10 shuffled train/val split;
+- loads demos and makes a seeded 90/10 shuffled train/validation split (`n_val = max(1, N // 10)`);
 - optimises the **PPO actor only** with Adam (`lr=1e-3`, `weight_decay=1e-5`) on MSE `(pred_action - expert_action)²`;
 - gradient-norm clip `1.0`;
-- default 25 epochs, batch size 256;
-- writes the actor's distribution std as `0.05` so later PPO exploration is small but non-zero;
-- saves `model_0.pt` in exactly the rsl_rl runner format, so `--resume` works;
-- prints a deterministic rollout and writes `bc_history.json`.
+- default 25 epochs, batch size 256, evaluated once per epoch on the held-out split and printed every 5 epochs (plus epoch 1);
+- writes the actor's distribution std as `--bc-std` (default `0.05`) so later PPO exploration is small but non-zero;
+- saves `model_0.pt` in exactly the rsl_rl runner format (same keys actor/critic/optimizer), so `--resume` works;
+- runs a deterministic rollout of `--eval-steps` (default 150) using the same `play=True` env as the eval scripts, then writes `bc_history.json` containing `{args, history, eval}`;
+- if `--output-dir` is omitted, defaults to `/home/rahat/log/rsl_rl/ur5e_bc/<timestamp>/`.
 
 ```bash
 uv run --with mjlab python behavior_clone.py \
@@ -227,9 +271,17 @@ uv run --with mjlab python train_single_objective.py \
   --iterations 300 --num-envs 8 --steps-per-env 24 --device cpu
 ```
 
-CLI knobs added for the conservative sweep: `--learning-rate`, `--num-learning-epochs`, `--num-mini-batches`, `--init-std`, `--entropy-coef`, `--std-fine`, `--distance-weight`, `--self-collision-weight`. `--iterations` is the **target total** iteration count; with `--resume`, only the remaining iterations are run.
+Runner architecture and defaults (shared with IK/BC/eval/viewer):
 
-Result: **fine-tuning regressed**. Both the older v7 finetune (`lr=3e-4`, init std large) and a conservative run (`lr=3e-5`, 1 epoch, `init_std=0.05`, `entropy_coef=0.0`) were worse than pure BC. Therefore the **BC checkpoint is the success-gate baseline**, not PPO.
+- actor and critic: MLP `(128, 128)` with ELU activations;
+- actor output: 6-dim Gaussian with a **scalar** learned log-std, initialised by `--init-std` (default `0.3` for from-scratch PPO);
+- critic output: 1 scalar per objective in the single-objective gate;
+- PPO: `γ=0.99`, `λ=0.95`, `entropy_coef=0.001`, 5 learning epochs, 4 mini-batches, `lr=3e-4`;
+- logger: TensorBoard (`run_name="cpu"`, `experiment_name="ur5e_<objective>_only"`), `save_interval=50`, `upload_model=False`.
+
+CLI knobs added for the conservative sweep: `--learning-rate`, `--num-learning-epochs`, `--num-mini-batches`, `--init-std`, `--entropy-coef`, `--std-fine`, `--distance-weight`, `--self-collision-weight`. `--iterations` is the **target total** iteration count; with `--resume`, only `max(0, iterations - current_learning_iteration)` iterations are run. Resume loads the full runner (actor, critic, optimiser), not just weights.
+
+Result: **fine-tuning regressed**. Both the older v7 finetune (`lr=3e-4`, large initial std) and a conservative run (`lr=3e-5`, 1 epoch, 4 minibatches, `init_std=0.05`, `entropy_coef=0.0`) were worse than pure BC. Therefore the **BC checkpoint is the success-gate baseline**, not PPO.
 
 ### 4.5 Deterministic evaluation
 
@@ -240,6 +292,15 @@ Result: **fine-tuning regressed**. Both the older v7 finetune (`lr=3e-4`, init s
 - report final `position_error`, `episode_success` (max over the episode), self-collision fraction, reward, and physical magnitudes.
 
 `evaluate_objective.py` additionally reports mean absolute action, joint velocity, joint acceleration, `mean ||qddot||²`, and the per-term reward vector.
+
+Protocol details:
+
+- checkpoint is loaded with `load_cfg={"actor": True}`, `strict=True`, `map_location=<device>`;
+- actions come from `actor(TensorDict({"actor": obs["actor"]}))`, i.e. the actor's deterministic mean (no sampling);
+- the loop breaks early if **any** env returns `done`, but with a 300-step timeout and 150 eval steps this normally does not trigger;
+- `episode_success` is the running max of `at_goal`, not just the final frame;
+- self-collision is recomputed explicitly with the same `5 N` threshold at every step, independent of whether a collision penalty was in the training reward;
+- the 5-seed BC sweep raw output is saved at `/tmp/opencode/eval_sweep.json`.
 
 Success sweep command pattern (16 envs, 150 steps, seeds 42–46):
 
@@ -272,7 +333,17 @@ uv run --with mjlab python view_policy.py \
   --random-target --device cpu --port 8080
 ```
 
+Viewer internals:
+
+- `viser.ViserServer(port=<port>, label="ur5e-reaching")` plus mjlab's `ViserPlayViewer`;
+- the GUI `CheckpointManager` lists `model_*.pt` files in `--checkpoint-dir` with a human-readable age via `format_time_ago`, and a "Load latest checkpoint" button;
+- the added playback slider writes directly to `viewer._speed_index` / `viewer._time_multiplier`; index `7` corresponds to `4.0x`;
+- the viewer uses `num_envs=1`, `play=True`, no observation corruption, and a success-only reward config so the target sphere is visible even for energy/smooth checkpoints;
+- logs: `/tmp/opencode/viewer_success.log`, `viewer_energy.log`, `viewer_smooth.log`.
+
 Expected visuals: BC reaches the moving target; energy-only stays almost still; smooth-only moves slowly with low acceleration. The latter two ignore the target because their single-objective rewards contain no success term.
+
+To stop the viewers, tell me or kill the three background `uv run ... view_policy.py` processes.
 
 ---
 
@@ -293,12 +364,14 @@ Protocol: random targets, 16 envs × 150 steps, seeds 42–46.
 
 Comparisons that motivated choosing BC:
 
-| Policy | Final error | Final / episode success |
-| --- | --- | --- |
-| BC (`model_0.pt`) | 0.0135 m (seed 42) | 1.00 / 1.00 |
-| Old PPO finetune `.../20261201_133326/model_99.pt` | 0.0969 m | 0.00 / 0.00 |
-| Conservative PPO finetune `.../20261201_172514/model_119.pt` | 0.0423 m | 0.75 / 0.81 |
-| Conservative PPO finetune, 5-seed mean | 0.0445 m | 0.713 / 0.788 |
+| Policy | Final error | Final / episode success | Self-collision |
+| --- | --- | --- | --- |
+| BC (`model_0.pt`), seed 42 | 0.0135 m | 1.00 / 1.00 | 0.00 |
+| Old PPO finetune `.../20261201_133326/model_99.pt` | 0.0969 m | 0.00 / 0.00 | 0.00 |
+| Conservative PPO finetune `.../20261201_172514/model_119.pt` | 0.0423 m | 0.75 / 0.8125 | 0.00 |
+| Conservative PPO finetune, 5-seed mean | 0.0445 m | 0.713 / 0.788 | 0.00 |
+
+The old finetune was trained with `init_std=0.3`-era exploration and 300 iterations on top of BC; the conservative one used `lr=3e-5`, `num_learning_epochs=1`, `num_mini_batches=4`, `init_std=0.05`, `entropy_coef=0.0`, 120 iterations (checkpoint `model_119.pt`). Both moved the arm away from the BC solution without improving the gate.
 
 ### 5.2 Energy gate — **learnability passed**
 
@@ -309,6 +382,20 @@ Checkpoint: `/home/rahat/log/rsl_rl/ur5e_energy_only/20261201_180209/model_99.pt
 | Trained energy policy | -3.32 | 0.037 rad/s | ~3.3 |
 | Random actions | -180.04 | 0.780 rad/s | ~180 |
 | Zero actions | -0.128 | 0.0015 rad/s | ~0.13 |
+
+Full deterministic rollout (8 envs, 150 steps, seed 42):
+
+```text
+mean step reward:         -3.321371
+final position error:     0.8048 m
+episode success:          0.0000
+self-collision frac:      0.0000
+mean abs action:          0.0971
+mean abs joint vel:       0.0372 rad/s
+mean abs joint acc:       1.5901 rad/s^2
+mean ||qddot||^2 / step:  1133.5954
+reward[energy]:           -3.321371
+```
 
 Interpretation: the signal is clearly learnable, but the energy-only optimum is to almost stop moving. This is expected and is why energy cannot be used alone; it must be combined with success in the MORL objective vector. No self-collisions were observed. `episode_success = 0` because there is no success reward in this gate.
 
@@ -323,6 +410,23 @@ New (scaled by `acc_scale=1e4`): `/home/rahat/log/rsl_rl/ur5e_smooth_only/202612
 | Trained smooth policy | -0.160 | 1412 |
 | Random actions | -16.51 | 140944 |
 | Zero actions | ~0.0 | ~0.03 |
+
+Full deterministic rollout for the scaled checkpoint (8 envs, 150 steps, seed 42):
+
+```text
+mean step reward:         -0.160213
+final position error:     0.8277 m   (min 0.7152 / max 0.9193)
+final success frac:       0.0000
+episode success:          0.0000
+self-collision frac:      0.0000
+mean abs action:          0.0778
+mean abs joint vel:       0.0406 rad/s
+mean abs joint acc:       1.7968 rad/s^2
+mean ||qddot||^2 / step:  1412.0030
+reward[smooth]:           -0.160213
+```
+
+For comparison, the unscaled checkpoint's deterministic rollout had `mean step reward ≈ -91784`, `mean abs action 0.184`, `mean abs joint vel 0.564 rad/s`, `mean abs joint acc 60.29 rad/s²`, and training rewards ranging from about `-2.8e7` to `-5.0e7` with value loss in the trillions.
 
 Interpretation: after scaling, PPO reduced acceleration by ~100× versus random actions with finite rewards and zero self-collisions. Like energy, the smooth-only policy does not pursue the target; that is expected.
 
@@ -426,3 +530,156 @@ uv run --with mjlab python view_policy.py \
   --checkpoint /home/rahat/log/rsl_rl/ur5e_bc/random_target_large/model_0.pt \
   --random-target --device cpu --port 8080
 ```
+
+---
+
+## 12. Parameter inventory
+
+Every important constant used in the experiments, with its source location.
+
+| Constant | Value | Defined in | Purpose / reason |
+| --- | --- | --- | --- |
+| `ACTION_SCALE` | `1.0 rad` | `reaching_env_cfg.py` | Joint-position target = home + scale × action. The YAM-derived default (~0.019 rad) could not reach the workspace. |
+| `EPISODE_LENGTH_S` | `6.0 s` | `reaching_env_cfg.py` | 300 policy steps at 0.02 s. |
+| Physics dt | `0.005 s` | `SimulationCfg` | 4 physics substeps per policy step. |
+| Policy step dt | `0.02 s` | `SimulationCfg` | Reward scaling and GAE use this. |
+| Target box | `x[0.3,0.5]`, `y[-0.2,0.2]`, `z[0.2,0.4]` m | `mdp/commands.py` | Random-target workspace; 8 corners IK-checked. |
+| Fixed target | `(0.4, 0.0, 0.3)` m | `single_objective_setup.py` | Deterministic debugging / original fixed-target runs. |
+| `success_threshold` | `0.05 m` | `ReachingCommandCfg` | The literal success gate. |
+| `std` | `0.5` | `reaching_env_cfg.py` | Coarse success kernel width. |
+| `std_fine` | `0.1` | `single_objective_setup.py` | Fine success kernel width, gate override. |
+| `distance_weight` | `0.1` | `single_objective_setup.py` | Dense mid-field gradient term. |
+| `self_collision_weight` | `0.5` (applied as `-0.5`) | `single_objective_setup.py` | Penalty for self-collisions during success gate. |
+| `force_threshold` | `5.0 N` | `r_self_collision` call sites | Contact considered a hit above this force. |
+| `acc_scale` | `1e4` | `reaching_env_cfg.py` | Divisor for `sum(qddot²)` in `r_smooth`. |
+| Actor / critic MLP | `(128, 128)` ELU | `make_runner_cfg` / viewer config | Shared across all stages so checkpoints load. |
+| Actor distribution | Gaussian, scalar std | `RslRlModelCfg` | `init_std=0.3` from scratch, `0.05` after BC. |
+| PPO `γ` / `λ` | `0.99` / `0.95` | `make_runner_cfg` | Standard rsl_rl defaults. |
+| PPO learning rate | `3e-4` (default) | `make_runner_cfg` | Conservative sweep used `3e-5`. |
+| PPO epochs / minibatches | `5` / `4` | `make_runner_cfg` | Conservative sweep used `1` / `4`. |
+| PPO entropy coef | `0.001` (default) | `make_runner_cfg` | Conservative sweep used `0.0`. |
+| `save_interval` | `50` iterations | `make_runner_cfg` | Produces `model_49.pt`, `model_99.pt`, etc. |
+| BC Adam lr / weight decay | `1e-3` / `1e-5` | `behavior_clone.py` | Actor-only supervised update. |
+| BC epochs / batch size | `25` / `256` | `behavior_clone.py` | 90/10 train/val split. |
+| IK damping | `0.05` | `generate_ik_demos.py` | Damped least-squares regulariser. |
+| IK max iters / tol | `25` / `1e-4 m` | `generate_ik_demos.py` | Early stop on position error. |
+| IK posture gain | `0.02` | `generate_ik_demos.py` | Null-space bias toward home. |
+| IK max step | `0.2 rad` | `generate_ik_demos.py` | Per-iteration joint step clip. |
+| Eval horizon | `150 steps` | eval scripts | ~30 s of simulated time, under the 6 s episode timeout. |
+| Eval envs / seeds | `8` (single) / `16` (sweep), seeds `42–46` | commands | Deterministic eval protocol. |
+| Viewer ports | `8080`, `8081`, `8082` | `view_policy.py` | BC / energy / smooth live views. |
+| Viewer speed index | `7 → 4.0×` | `view_policy.py` | Default playback multiplier. |
+
+---
+
+## 13. Failure modes observed and the fix applied
+
+| Symptom | Root cause | Fix |
+| --- | --- | --- |
+| Plain PPO stalled at `0.35–0.43 m` on the fixed target. | A single `exp(-d²/std²)` kernel has almost no far-field gradient and is flat at 5 cm. | Two-scale kernel (`std=0.5`, `std_fine=0.1`) plus `-0.1*d` distance term. |
+| Policy reached the target but folded the arm, pushing `upper_arm_link` through `wrist_2_link` in 281/300 steps. | Reward contained no self-collision signal. | Subtree contact sensor (`5 N`) with weight `-0.5`; tighter `elbow` and `wrist_1` MJCF limits. |
+| Position actions barely moved the arm. | mjlab YAM action scale (~0.019 rad) was far too small for a 0.2–0.5 m workspace. | `ACTION_SCALE = 1.0 rad`. |
+| PPO finetune on top of BC increased error from `0.0135 m` to `0.0969 m` / `0.0423 m`. | Fine-tuning disturbed a solution that was already at the gate threshold; conservative settings still regressed. | Record BC `model_0.pt` as the success baseline; do not fine-tune for the gate. |
+| Smooth-only PPO reward was ~`-1e7`, value loss in the trillions, behaviour not smooth. | Raw `sum(qddot²)` is `~1e5` per step under position-controlled random actions. | `acc_scale = 1e4`, giving reward scale similar to success/energy. |
+| `get_reward_vector(env).sum(-1)` was `dt × reward_buf` in gate configs. | Helper multiplied `_step_reward` by `dt` even when `scale_by_dt=False`. | Respect `_scale_by_dt` / legacy `_scale`; verified by `smoke_test_env.py`. |
+| Energy-only policy almost stops moving (`episode_success = 0`). | Energy minimisation alone has a trivial optimum: zero motion. | Not fixed in the gate. Documented as expected; energy must be combined with success in MORL. |
+| Smooth-only / energy-only policies ignore the green target. | Their single-objective rewards contain no success term. | Expected; these are learnability checks, not task policies. |
+
+---
+
+## 14. Reproduction provenance
+
+Which command produced which recorded artifact.
+
+| Artifact / result | Command (run from `sim/ur5e_mjlab/`) | Notes |
+| --- | --- | --- |
+| `ur5e_demos/random_target.pt` | `generate_ik_demos.py --episodes 12 --steps-per-episode 120 --num-envs 8 --output .../random_target.pt` | No `--fixed-target`; this produced the passing BC baseline data. |
+| `ur5e_bc/random_target_large/model_0.pt` | `behavior_clone.py --demos .../random_target.pt --output-dir .../random_target_large --epochs 25` | Writes `bc_history.json` with train/val MSE and eval metrics. |
+| Success sweep mean `0.0125 m` / `1.00` | `evaluate_policy.py --checkpoint .../model_0.pt --random-target --num-envs 16 --steps 150 --seed {42,43,44,45,46}` | Raw output `/tmp/opencode/eval_sweep.json`. |
+| Old finetune `20261201_133326/model_99.pt` | `train_single_objective.py --objective success --fixed-target --resume .../fixed_target/model_0.pt --iterations 300 --num-envs 8 --steps-per-env 24 --device cpu` | Regressed to `0.0969 m`. |
+| Conservative finetune `20261201_172514/model_119.pt` | same as above plus `--learning-rate 3e-5 --num-learning-epochs 1 --init-std 0.05 --entropy-coef 0.0 --iterations 120` | Regressed to `0.0423 m`; 5-seed mean `0.0445 m`. |
+| Energy gate `20261201_180209/model_99.pt` | `train_single_objective.py --objective energy --iterations 100 --num-envs 8 --steps-per-env 24 --device cpu --seed 42` | Mean reward `-3.32` on deterministic eval. |
+| Smooth failed `20261201_181116/model_99.pt` | `train_single_objective.py --objective smooth --iterations 100 --num-envs 8 --steps-per-env 24 --device cpu --seed 42` **before** `acc_scale` fix | Unstable `-1e7`-scale rewards. |
+| Smooth passed `20261201_183707/model_99.pt` | same command **after** adding `acc_scale=1e4` | Mean reward `-0.160`, `sum(qddot²)=1412`. |
+| Reward-vector correctness | `smoke_test_env.py --device cpu` | `vector.sum(-1) == reward_buf`, max gap `0.00e+00`. |
+| Visual confirmation | `view_policy.py --checkpoint-dir ... --checkpoint ... --random-target --device cpu --port {8080,8081,8082}` | BC / energy / smooth viewers. |
+
+---
+
+## 15. Logs, TensorBoard, and checkpoint anatomy
+
+Log directories follow:
+
+```text
+/home/rahat/log/rsl_rl/<experiment_name>/<YYYYMMDD_HHMMSS>/
+  events.out.tfevents.*       TensorBoard scalars
+  model_<iter>.pt             rsl_rl checkpoint every 50 iterations
+```
+
+`experiment_name` is `ur5e_success_only`, `ur5e_energy_only`, or `ur5e_smooth_only`. BC runs additionally write `bc_history.json`.
+
+To inspect curves:
+
+```bash
+tensorboard --logdir /home/rahat/log/rsl_rl
+```
+
+Training-log fields and how to read them:
+
+| Field | Meaning |
+| --- | --- |
+| `Mean reward` | Mean scalarised reward over the rollout batch. For single-objective gates this is just that one term. |
+| `Mean value loss` | Critic MSE. It exploding is a reward-scale diagnostic (this is exactly what happened with unscaled `r_smooth`). |
+| `Mean surrogate loss` | PPO clipped objective; negative values are normal. |
+| `Mean entropy loss` | Exploration regulariser; scaled by `entropy_coef`. |
+| `Mean episode length` | Steps before timeout/reset. |
+| `Mean action std` | Gaussian policy exploration std. |
+
+Checkpoint loading semantics used by all eval/view scripts:
+
+```python
+runner.load(
+  str(checkpoint),
+  load_cfg={"actor": True},   # critic/optimiser ignored for deterministic eval
+  strict=True,
+  map_location="cpu",
+)
+actor = runner.alg._raw_actor
+actor.eval()
+```
+
+`behavior_clone.py` writes its checkpoint through `runner.save()`, so `model_0.pt` has the same keys as a PPO checkpoint and can be resumed with `train_single_objective.py --resume`.
+
+---
+
+## 16. Glossary
+
+| Term | Meaning here |
+| --- | --- |
+| EE | End effector, the `attachment_site` on the UR5e. |
+| `d` | `||p_ee - p_target||`, Euclidean reach error. |
+| `q`, `qd`, `qdd` | Joint position, velocity, acceleration (6-vectors). |
+| BC | Behavior cloning from IK demonstrations. |
+| PPO | Proximal Policy Optimization; stock rsl_rl version used for gates. |
+| GCR-PPO | Vendored multi-head-critic / vector-return PPO; not yet wired in. |
+| MORL | Multi-objective RL. |
+| MOMDP | Multi-objective Markov decision process; the 3-objective reaching task. |
+| Ω | Preference simplex `{λ ∈ R³ : λᵢ ≥ 0, Σλᵢ = 1}`. |
+| λ | Preference vector over `(success, energy, smooth)`. |
+| CMDP | Constrained MDP; safety bounds from `docs/momdp_spec.md`, not implemented yet. |
+| `D_safe` | Planned collision margin `0.05 m`; our design choice, not a paper constant. |
+| Viser | Web-based 3D viewer used for live policy confirmation. |
+| mjlab | MuJoCo-Warp RL environment stack used for all simulation here. |
+
+---
+
+## 17. Caveats and limitations
+
+- Energy and smooth gates prove a **learnable signal**, not task competence; neither checkpoint reaches the target.
+- `episode_success` is not part of the energy/smooth rewards, so their zero success is by design.
+- The target is static within an episode; dynamic targets and moving obstacles are not implemented.
+- Observations are proprioceptive only; there is no camera, depth, or point-cloud input.
+- Safety is only a soft self-collision penalty during the success gate. CMDP velocity/clearance/`D_safe` bounds are specified but unenforced.
+- All results are CPU, fixed seeds, and specific mjlab/Warp versions in the `uv` environment; exact floats may shift slightly under a different environment.
+- Viewer sessions are transient background processes and must be restarted after a machine reboot.
+- The reward vector is now correct, but the multi-head GCR-PPO trainer has not consumed it yet; that integration is the open item.
