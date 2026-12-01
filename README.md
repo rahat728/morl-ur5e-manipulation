@@ -569,7 +569,7 @@ Every important constant used in the experiments, with its source location.
 | IK max iters / tol | `25` / `1e-4 m` | `generate_ik_demos.py` | Early stop on position error. |
 | IK posture gain | `0.02` | `generate_ik_demos.py` | Null-space bias toward home. |
 | IK max step | `0.2 rad` | `generate_ik_demos.py` | Per-iteration joint step clip. |
-| Eval horizon | `150 steps` | eval scripts | ~30 s of simulated time, under the 6 s episode timeout. |
+| Eval horizon | `150 steps` | gate eval scripts | `150 × 0.02 s = 3 s`, i.e. half of the 300-step (6 s) episode. **Correction:** this is not ~30 s. Hypervolume/Pareto returns must use full 300-step episodes. |
 | Eval envs / seeds | `8` (single) / `16` (sweep), seeds `42–46` | commands | Deterministic eval protocol. |
 | Viewer ports | `8080`, `8081`, `8082` | `view_policy.py` | BC / energy / smooth live views. |
 | Viewer speed index | `7 → 4.0×` | `view_policy.py` | Default playback multiplier. |
@@ -911,15 +911,22 @@ Current implementation status: only the soft self-collision penalty exists. No E
 
 ## 24. Open decisions before the MORL baseline
 
-| Decision | Current leaning | Why it matters |
+| Decision | Revised leaning (after external review) | Why it matters |
 | --- | --- | --- |
-| Preference sampling | Start with uniform Dirichlet over Ω; spec suggests HER-over-preferences later. | HER-over-preferences needs hindsight relabelling infrastructure not present yet. |
-| Power transform `p` in `I(λ)=λ^p` | Start `p=1`, sweep later. | Changes how sharply preferences favour one objective. |
-| Where to inject `λ` | Critic-only first, actor later if needed. | Critic-only preserves the 24-input BC actor; actor conditioning requires re-BC or an adapter. |
+| Preference sampling | Dirichlet `α≈0.5`, ~10% vertex/edge samples, sampled per env at reset by a `PreferenceCommand`; HER-over-preferences later. | `α=1` rarely visits simplex extremes; per-reset sampling puts λ into observations automatically. |
+| Power transform `p` in `I(λ)=λ^p` | `p=1` first. Label it as **our on-policy adaptation**; the paper's form is a Q-learning interpolator. Defer angle loss to M3. | Avoid misattributing the transform to PD-MORL when used in actor-critic. |
+| Where to inject `λ` | **Actor and critic, 24→27.** Zero-initialise the new first-layer λ columns so the BC checkpoint still loads and behaves identically at step 0. | A critic-only actor cannot see λ, so it is one policy and cannot produce a Pareto front. |
+| Per-head loss weights | Normalise each head's advantage first, then weight by `w_c = λ_c^p / Σλ^p`, then apply `kappa` to the weighted sum. | Vendored GCR-PPO sums head surrogates with equal weights and has no λ at all. |
 | Task vs penalty heads | `success` task; `energy`, `smooth` penalties. | Matches PCGrad `reward_component_task_rew` semantics. |
-| Reward scaling | Keep raw scales + `acc_scale=1e4`, `scale_rewards_by_dt=False`. | GCR `kappa` handles advantage ratios; value heads still see raw magnitudes. |
-| Safety | Defer CMDP; keep only self-collision penalty. | Avoid mixing constraint learning into the first MORL baseline. |
-| Evaluation | Fixed preference grid + success gate check. | Need a interpretable trade-off before adding vision/safety. |
+| Reward scaling | Measure the BC policy's 3-vector return and rescale each objective to O(1) at that operating point; keep `acc_scale=1e4`, `scale_rewards_by_dt=False`. | Random-action energy ≈ −180/step and smooth ≈ −16 while success ≤ 1; `kappa` preserves ratios, so energy would dominate the gradient. Same bug class as `acc_scale`. |
+| Training throughput | Move to cloud GPU with 2048+ envs before blaming the reward. 8×24=192 transitions/iter (~19k per 100 iters) is sample starvation on CPU. | mjlab/Warp is built for thousands of GPU envs. |
+| BC→PPO regression diagnosis | Test a critic warm-up with the actor frozen for ~50 iters; a randomly initialised critic may be corrupting the actor. | The earlier "BC solution is already good" explanation is not the only candidate. |
+| Safety | Defer Lagrangian to M3. Do **not** add collision as a 4th head; fold the `-0.5` penalty into the success component and log violations as a separate cost signal. | A fourth head would pollute hypervolume; the separate cost can feed M3's constraint. |
+| Evaluation | 15-point simplex grid at step 0.25, 5 fixed seeds, ≥64 full-length episodes per λ; HV normalised by nadir/ideal. Log success rate, 3 returns, HV, violation rate. | Four λ's are a sanity check, not a front. `150` steps is 3 s, not a full episode. |
+| Baseline set | Replace Envelope (DQN/discrete in MORL-Baselines, incompatible with 6-D continuous actions) with CAPQL if available, plus a scalarized-PPO λ-grid. Keep PGMORL with a gym/numpy vector-reward wrapper. | Envelope cannot run on continuous joint targets. |
+| Implementation API | Subclass the **installed** rsl_rl/mjlab classes; do not emulate the vendored `ActorCritic` API. | Installed side is TensorDict/`RslRlModelCfg`; vendored side is older `ActorCritic`. |
+| Ordering | GPU MLP MORL static → dynamic target → obstacle/table → vision. Benchmark `CameraSensorCfg` depth throughput at 256 envs first; if infeasible, distil a state teacher into a DP3 student. | Keeps the MLP fallback viable and decides vision feasibility empirically. |
+| Real-robot risk | Measure BC's EE speed against `0.43 m/s` now; `ACTION_SCALE=1.0 rad` implies large per-step joint jumps. Add a rate limiter/servo-speed cap before deployment. | Likely violates the cited safety bound despite zero self-collisions in sim. |
 
 ---
 
@@ -962,10 +969,86 @@ We are effectively at **Month 2 Weeks 1–2 complete**, with **Month 2 Weeks 3�
 - **Demo bottleneck:** mitigated — IK demos are scripted and already produced the passing BC checkpoint.
 - **Diffusion slips:** fallback is explicit — ship the MLP actor first; it is already working.
 - **Hardware stalls:** sim-only is acceptable for the paper; real UR5 is supplementary.
-- **Never reimplement baselines:** PGMORL + Envelope should be run from MORL-Baselines v1.1.0, not reimplemented here.
+- **Never reimplement baselines:** PGMORL should be run from MORL-Baselines v1.1.0 via a vector-reward gym wrapper. **Envelope is DQN/discrete-action only there and cannot run on our 6-D continuous actions**; use CAPQL (verify availability in the installed MORL-Baselines version) and/or our own scalarized-PPO λ-grid instead.
 - **Metric priority:** hypervolume first; keep safety-violation rate; drop sparsity/entropy only if GPU time is tight.
 
 ### Venue target
 
 - Post **arXiv** first to establish priority.
 - Primary target: **IEEE RA-L**, rolling monthly, 3–4 month decision window.
+
+---
+
+## 26. External review flags and revised implementation plan
+
+An external review of this README and `docs/4-month-plan.md` (Claude, 2026-12-01) flagged seven plan-changing issues. The user-provided plan file is unchanged; this section records the **revised engineering decisions** that supersede the earlier leanings where they conflict.
+
+### 26.1 Flags that change the plan
+
+| # | Flag | Consequence |
+| --- | --- | --- |
+| 1 | Critic-only λ cannot produce a front: an actor that cannot see λ is one policy. Vendored GCR-PPO also has no λ and sums head surrogates with equal weights. | Actor **and** critic take λ (24→27); add explicit per-head weights `w_c`. |
+| 2 | PPO plateaus are likely sample starvation (8×24=192 transitions/iter, ~19k per 100 iters on CPU). BC→PPO regression may be a randomly initialised critic corrupting the actor. | Move training to cloud GPU with 2048+ envs; test actor-frozen critic warm-up (~50 iters) before blaming the reward. |
+| 3 | MORL-Baselines Envelope is DQN-based/discrete-only, incompatible with 6-D continuous joint targets. PGMORL expects a gym env with numpy vector rewards. | Replace Envelope with CAPQL (verify version) and/or scalarized-PPO λ-grid; budget a PGMORL wrapper and slow throughput. |
+| 4 | Reward scales at random-action operating point: energy ≈ −180, smooth ≈ −16, success ≤ 1. `kappa` preserves ratios, so energy dominates gradients. | Measure the BC policy's 3-vector return and rescale each objective to O(1) there — same bug class as `acc_scale`. |
+| 5 | `ACTION_SCALE = 1.0 rad` permits 1 rad joint jumps; BC EE speed likely violates the cited `0.43 m/s` bound. | Measure BC EE speed now; add a rate limiter / servo-speed cap before real deployment. |
+| 6 | `150 steps × 0.02 s = 3 s`, not "~30 s"; it is half the 6 s episode. | Use full 300-step episodes for all hypervolume returns. |
+| 7 | M1 vision and real milestones are still open. | Deploy the 24-D BC policy on the real UR5e early; it is nearly free and closes the real track. |
+
+### 26.2 Revised wiring order
+
+0. **Diff installed vs vendored rsl_rl** (`ppo.py`, `rollout_storage.py`, model classes). The installed side is the TensorDict / `RslRlModelCfg` API; the vendored side uses the older `ActorCritic`. Do **not** emulate the old API — port GCR's logic into subclasses of the installed classes (`MultiHeadPPO(PPO)` plus an `MjlabOnPolicyRunner` subclass) under a new `sim/ur5e_mjlab/morl/`.
+1. **`MoVecEnvWrapper(RslRlVecEnvWrapper)`**: override `step` to return `get_reward_vector(env)` as `[B,3]`; expose `reward_component_names` and `reward_component_task_rew`.
+2. **Unit tests before any training** (`tests/test_morl_gae.py`):
+   - identical reward on all heads ⇒ per-head GAE equals scalar GAE;
+   - `Σ_c A_c` equals GAE of the summed reward with summed values;
+   - timeout bootstrap (`rewards += γ·V·time_outs`) broadcasts over `[B,3]`;
+   - logger episode-reward sums are correct.
+3. **Multi-head critic only**, fixed weights, no PCGrad, no λ; compare against scalar PPO.
+4. **PCGrad** on/off.
+5. **λ conditioning** (below).
+
+Load the BC actor only; use a fresh 3-head critic with a warm-up.
+
+### 26.3 Revised preference conditioning
+
+- Actor and critic inputs go `24 → 27`; zero-initialise the new λ columns in the first layer so `model_0.pt` loads and behaves identically at step 0.
+- A `PreferenceCommand` samples λ per env at reset and holds it for the episode, so it enters observations automatically. Sample Dirichlet `α≈0.5` plus ~10% vertex/edge samples (`α=1` rarely reaches extremes).
+- Normalise each head's advantage first, then weight by `w_c = λ_c^p / Σλ^p`, then apply `kappa` to the weighted sum. Start `p=1`.
+- The paper's `I(λ)=λ^p` is an interpolator for Q-learning targets; in on-policy actor-critic it is **our adaptation** and must be labelled as such. Defer the angle loss to M3.
+
+### 26.4 Revised evaluation protocol
+
+- All components are already maximise-form; no sign flip. Per-episode returns: `(J_success, J_energy, J_smooth)`.
+- Normalise each axis to `[0,1]` using nadir (worst of zero/random policies) and ideal (best single-objective policy); compute HV in the unit cube with `pymoo.indicators.hv` or MORL-Baselines' indicator.
+- A 4-λ check is a sanity check, not a front: use the 15-point simplex grid at step `0.25`, ≥64 full-length episodes per λ, 5 fixed seeds.
+- Log in order: success rate, 3 returns, HV, violation rate (self-collision now; EE speed and clearance later).
+
+### 26.5 Revised ordering and minimal paper set
+
+Order: (1) GPU + MLP MORL on static; (2) dynamic target (cheap, privileged state fine); (3) obstacle/table geometry; (4) vision. Benchmark `CameraSensorCfg` depth throughput at 256 envs before committing to vision-PPO; if infeasible, train a state teacher and distil into a DP3 student by BC/DAgger.
+
+Minimum RA-L set: fronts (HV, 3 seeds) on static and moving-target; baselines PGMORL, CAPQL or scalarized-PPO grid, single-objective policy; the 2 planned ablations; a real λ-sweep.
+
+### 26.6 Safety revision
+
+Defer the Lagrangian to M3. Do **not** add collision as a 4th head. Fold the existing `-0.5` penalty into the success component so `vector.sum == reward_buf` still holds, and log violations as a separate cost signal that M3 can reuse as the constraint cost.
+
+### 26.7 Definition of done for M2 W3/W4
+
+Proposed commands:
+
+```bash
+uv run --with mjlab python smoke_test_env.py --device cpu
+uv run --with mjlab python -m pytest tests/test_morl_gae.py
+uv run --with mjlab python train_morl.py --fixed-lambda 1 0 0 --device cuda:0 --num-envs 2048
+uv run --with mjlab python evaluate_morl.py --checkpoint ... --lambda-grid simplex4 --episodes 64 --seeds 42 43 44 45 46
+```
+
+Pass criteria:
+
+- GAE tests and smoke test pass.
+- Per-head value loss decreases; explained variance `> 0.8` on each head.
+- `λ=(1,0,0)` keeps success `≥ 0.95` from the BC init, with no regression.
+- `λ=(0,1,0)` and `(0,0,1)` beat BC on their own objective; the center falls between them.
+- With 5 λ's × 3 seeds per method, `HV(multihead+PCGrad) ≥ HV(scalarized)` within seed std. Report mean±std; do not promise the paper's 4.55% class gain.
