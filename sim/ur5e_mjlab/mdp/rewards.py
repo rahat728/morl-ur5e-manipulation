@@ -35,22 +35,61 @@ def r_success(
   env: ManagerBasedRlEnv,
   command_name: str,
   std: float,
+  std_fine: float | None = None,
+  distance_weight: float = 0.0,
   asset_cfg: SceneEntityCfg = _DEFAULT_ASSET_CFG,
 ) -> torch.Tensor:
-  """Gaussian reaching reward: exp(-||p_ee - p_target||^2 / std^2).
+  """Reaching reward: coarse+fine Gaussian kernels plus a dense distance term.
 
-  Mirrors mjlab's staged_position_reward / bring_object_reward pattern.
-  `command_name` must resolve (via env.command_manager) to a command object
-  exposing `.target_pos` in world frame -- define this alongside the task's
-  command manager config, not here.
+  If `std_fine` is given, averages a coarse and a fine Gaussian kernel. The
+  coarse kernel keeps a far-field gradient; the fine one keeps a gradient
+  near the goal (a single coarse kernel is nearly flat at 5 cm).
+
+  `distance_weight` subtracts `weight * ||p_ee - p_target||`, giving a
+  non-vanishing gradient in the mid-field where an exponential kernel is
+  almost flat. The 300-iteration gate stalled at ~0.43 m with kernels alone;
+  this term is needed to carry the policy the rest of the way to 5 cm.
+
+  Defaults to 0.0 so the original pure-kernel behaviour is unchanged for
+  existing configs.
   """
   robot: Entity = env.scene[asset_cfg.name]
   command = env.command_manager.get_term(command_name)
   ee_pos_w = robot.data.site_pos_w[:, asset_cfg.site_ids].squeeze(1)
-  position_error = torch.sum(
+  squared_error = torch.sum(
     torch.square(command.target_pos - ee_pos_w), dim=-1  # type: ignore[attr-defined]
   )
-  return torch.exp(-position_error / std**2)
+  reward = torch.exp(-squared_error / std**2)
+  if std_fine is not None:
+    reward = 0.5 * (reward + torch.exp(-squared_error / std_fine**2))
+  if distance_weight:
+    reward = reward - distance_weight * torch.sqrt(squared_error)
+  return reward
+
+
+def r_self_collision(
+  env: ManagerBasedRlEnv,
+  sensor_name: str = "self_collision",
+  force_threshold: float = 5.0,
+) -> torch.Tensor:
+  """Penalize robot self-collisions (any link touching another link).
+
+  Uses mjlab's ContactSensor to catch contacts between the robot's own
+  geoms. With force history enabled, counts the number of substeps in the
+  last policy step where a contact force exceeds `force_threshold`; this
+  catches brief collisions that would otherwise be missed.
+
+  Returns a non-negative count; give the reward term a negative weight.
+  """
+  sensor = env.scene[sensor_name]
+  data = sensor.data
+  if data.force_history is not None:
+    # force_history: [B, N, H, 3]
+    force_mag = torch.norm(data.force_history, dim=-1)  # [B, N, H]
+    hit = (force_mag > force_threshold).any(dim=1)  # [B, H]
+    return hit.sum(dim=-1).float()
+  assert data.found is not None
+  return data.found.sum(dim=-1)
 
 
 def r_energy(

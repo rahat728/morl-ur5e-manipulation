@@ -29,6 +29,7 @@ from mjlab.managers.reward_manager import RewardTermCfg
 from mjlab.managers.scene_entity_config import SceneEntityCfg
 from mjlab.managers.termination_manager import TerminationTermCfg
 from mjlab.scene import SceneCfg
+from mjlab.sensor import ContactMatch, ContactSensorCfg
 from mjlab.sim import MujocoCfg, SimulationCfg
 from mjlab.terrains import TerrainEntityCfg
 from mjlab.utils.noise import UniformNoiseCfg as Unoise
@@ -39,13 +40,14 @@ from ur5e_constants import get_ur5e_robot_cfg
 
 EE_SITE = "attachment_site"
 COMMAND_NAME = "reach_target"
+SELF_COLLISION_SENSOR = "self_collision"
 
 # Position-action scale in rad per unit action, around the home pose.
 # PLACEHOLDER TO TUNE. mjlab's YAM rule (0.25 * effort_limit / stiffness)
 # gives ~0.019 rad for this UR5e (150 N*m / kp 2000), i.e. the policy could
 # only move ~1 degree from home -- too small to reach a 0.3-0.5 m target box.
 # 0.5 matches mjlab's lift-cube template default.
-ACTION_SCALE = 0.5
+ACTION_SCALE = 1.0
 
 EPISODE_LENGTH_S = 6.0
 
@@ -162,10 +164,23 @@ def make_ur5e_reaching_env_cfg(
     "time_out": TerminationTermCfg(func=base_mdp.time_out, time_out=True),
   }
 
+  # Watches contacts internal to the robot subtree (NOT ground contacts).
+  # Used by the self-collision reward during the success gate.
+  self_collision_sensor = ContactSensorCfg(
+    name=SELF_COLLISION_SENSOR,
+    primary=ContactMatch(mode="subtree", pattern="base", entity="robot"),
+    secondary=ContactMatch(mode="subtree", pattern="base", entity="robot"),
+    fields=("found", "force"),
+    reduce="none",
+    num_slots=1,
+    history_length=4,
+  )
+
   return ManagerBasedRlEnvCfg(
     scene=SceneCfg(
       terrain=TerrainEntityCfg(terrain_type="plane"),
       entities={"robot": get_ur5e_robot_cfg()},
+      sensors=(self_collision_sensor,),
       num_envs=num_envs,
       env_spacing=2.0,
     ),
