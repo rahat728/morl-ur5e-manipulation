@@ -1010,6 +1010,8 @@ An external review of this README and `docs/4-month-plan.md` (Claude, 2026-12-01
 
 Load the BC actor only; use a fresh 3-head critic with a warm-up.
 
+**Step 0 verification (2026-12-01):** confirmed on the installed environment. `rsl_rl` resolves to the uv cache at `/home/rahat/.cache/uv/archive-v0/Qzp1xH8b6r32h43H00Yge/.../rsl_rl/`. `rsl_rl.modules` exposes `MLP`, `CNN`, `RNN`, `GaussianDistribution`, etc. — **no `ActorCritic`**. Installed signatures are `PPO(actor: MLPModel, critic: MLPModel, storage: RolloutStorage, ...)`, `RolloutStorage(training_type, num_envs, num_transitions_per_env, obs: TensorDict, actions_shape, ...)`, and `OnPolicyRunner(env, train_cfg, log_dir=None, device="cpu")`. The repo currently uses mjlab's `MjlabOnPolicyRunner` with `RslRlOnPolicyRunnerCfg` and `RslRlVecEnvWrapper`. The review's advice to subclass the installed API and not emulate the vendored one is confirmed.
+
 ### 26.3 Revised preference conditioning
 
 - Actor and critic inputs go `24 → 27`; zero-initialise the new λ columns in the first layer so `model_0.pt` loads and behaves identically at step 0.
