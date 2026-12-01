@@ -320,7 +320,7 @@ done
 
 `view_policy.py` starts a Viser server showing the green target and the robot. It has a checkpoint selector (hot-swap within a run directory) and a playback-speed slider (default 4×).
 
-Current viewers (started on request):
+Viewer sessions were started on request at these URLs/ports, but the three background processes were cancelled by an OpenCode server restart on 2026-12-01. They are **not currently running**; use the commands below to restart them.
 
 | Policy | URL | Checkpoint |
 | --- | --- | --- |
@@ -347,7 +347,7 @@ Viewer internals:
 
 Expected visuals: BC reaches the moving target; energy-only stays almost still; smooth-only moves slowly with low acceleration. The latter two ignore the target because their single-objective rewards contain no success term.
 
-To stop the viewers, tell me or kill the three background `uv run ... view_policy.py` processes.
+To stop a restarted viewer, kill its `uv run ... view_policy.py` process. The ports are free again after the restart.
 
 ---
 
@@ -1054,3 +1054,93 @@ Pass criteria:
 - `λ=(1,0,0)` keeps success `≥ 0.95` from the BC init, with no regression.
 - `λ=(0,1,0)` and `(0,0,1)` beat BC on their own objective; the center falls between them.
 - With 5 λ's × 3 seeds per method, `HV(multihead+PCGrad) ≥ HV(scalarized)` within seed std. Report mean±std; do not promise the paper's 4.55% class gain.
+
+---
+
+## 27. External review round 2 — confirmed implementation contract
+
+A second review round resolved the open design questions from §26. These are now the implementation contract; they supersede earlier leanings where they differ.
+
+### 27.1 Wrapper, storage, and runner contract
+
+- **Option (a)** for storage: subclass `RolloutStorage` as `MultiHeadRolloutStorage`, with `rewards`, `values`, `returns`, and `advantages` shaped `[T, E, 3]`. Override `__init__`, `add_transition`, the compute-returns path, and the generator.
+- **Do not touch the runner's reward path.** `MoVecEnvWrapper` returns the scalar `reward_buf` as `rewards`, so logging/episode sums stay unchanged, and puts the vector in `extras["reward_vec"]`.
+- `MultiHeadPPO.process_env_step` reads `extras["reward_vec"]` and applies the time-out bootstrap per head.
+- Checkpointing is unaffected because storage is never saved; only actor, critic, and optimizer state are.
+- Option (b) (parallel buffers) was rejected: it duplicates generator logic and drifts from the stock path.
+
+Local verification (2026-12-01): installed `PPO.process_env_step(self, obs, rewards, dones, extras)` does receive `extras`; the runner calls `self.alg.process_env_step(obs, rewards, dones, extras)` and then `self.logger.process_env_step(rewards, dones, extras, ...)`. `RslRlVecEnvWrapper.step` returns `(TensorDict, rew, dones, extras)` and injects `extras["time_outs"] = truncated`, so `reward_vec` can ride along.
+
+### 27.2 BC checkpoint conversion (24 → 27)
+
+- Use an offline one-shot `convert_bc_checkpoint.py`, not a runtime wrapper.
+- Load `model_0.pt`, locate the actor's first-layer weight `[128, 24]`, `cat` zeros `[128, 3]`, and save back in runner format.
+- Append λ as the **last 3 observation dims** so the columns line up.
+- If empirical observation normalisation is enabled, extend its mean/std too (0 and 1 for λ).
+- The critic stays fresh: 27 inputs, 3 outputs.
+
+### 27.3 Advantage and loss math
+
+1. Normalise each head per batch: `Â_c = (A_c - mean(A_c)) / std(A_c)`.
+2. Weighted advantage: `A = Σ_c w_c Â_c`, with `w_c = λ_c^p / Σ_c λ_c^p`.
+3. Ratio-preserving scale: `κ = 1 / std(A)` on the **weighted** sum; `Ã = κ A`.
+4. **Value loss is unweighted.** Each value head regresses its own return for every λ, so the critic learns all heads everywhere.
+5. Without PCGrad: a single clipped surrogate on `Ã`. This is the scalar-PPO-with-weighted-advantage baseline.
+6. With PCGrad: per-head loss `L_c = w_c κ · surrogate(Â_c)`; project gradients, then sum.
+
+Per-head normalisation means λ weights normalised advantages, not raw returns. Pareto interpretation and the value heads still depend on raw scale, so the fixed rescaling in §27.6 is still required.
+
+### 27.4 PCGrad
+
+- Override `update()` only; keep the optimizer, adaptive-KL schedule (it edits `param_groups` lr), and clipped value loss.
+- Per head: `torch.autograd.grad(L_c, actor_params, retain_graph=True, allow_unused=True)`, flatten, project, write to `p.grad`.
+- Surrogate gradients only touch actor parameters, so PCGrad is cheap.
+- Do the critic value loss with a separate `.backward()`, then entropy, then `clip_grad_norm_` and `step()`.
+- Compute KL as in the stock path.
+- At a vertex λ, `w=0` for the other heads, so PCGrad is a no-op there. That is expected.
+
+### 27.5 λ injection
+
+- `PreferenceCommand` plus mjlab's built-in command observation term (`generated_commands` if available) in **both** actor and critic groups. Duplicate terms across groups are fine because each group has its own term cfgs.
+- No noise on λ.
+- Resampling time larger than the episode length, as with the reach command.
+- Add a `fixed_lambda` option/setter for evaluation.
+- Do **not** override `get_observations()`.
+
+### 27.6 Fixed reward rescaling
+
+- Use **fixed constants** `s_c` chosen once. Dynamic normalisation is non-stationary and breaks the critics.
+- Measure the BC policy's per-step magnitude on each objective over full 300-step episodes, round `s_c` to a power of 10, check against the random-action scale, and document it.
+- Apply `1/s_c` as the **reward term weight**, not inside `get_reward_vector`. Then `vector.sum == reward_buf` still holds with no helper change.
+- Fold the `-0.5` collision penalty into the success term **before** scaling. The returned vector then carries penalised success; it is ~0 for BC, so the success scale is unaffected.
+
+### 27.7 EE speed, action limits, and the real robot
+
+- **Sim:** log EE speed as a metric, not a reward. Check whether `robot.data` exposes site linear velocity; otherwise finite-difference `ee_pos_w` at `dt=0.02`. Report max and p95 per episode in `evaluate_objective.py`. This later becomes the M3 cost signal in `extras["cost"]`.
+- **Real:** use a joint-velocity cap on the command (servoJ or MoveIt Servo), with the UR tool-speed limit as a hard backstop. Joint speed ≈ `v/r`; at ~`0.85 m` reach, `0.43 m/s` ≈ `0.5 rad/s`, so cap shoulder and elbow near `0.5 rad/s`; wrist joints tolerate more.
+- `0.43 m/s` is the Diffusion Policy rig setting, not a UR specification.
+- **Apply the same action-delta limit in sim**, otherwise the policy exploits unlimited targets and the sim-to-real gap grows. With `ACTION_SCALE=1 rad` and `0.02 s` steps, the current policy can command ~`50 rad/s` of target motion.
+
+### 27.8 Baselines and hypervolume
+
+- **CAPQL is confirmed** as the continuous-action, multi-policy replacement for Envelope. It conditions policy and Q-networks on the weight vector. CAPQL samples a new weight vector at every environment step and can show occasional training drops.
+- CAPQL and PGMORL assume a single gym env with numpy vector rewards and replay/serial rollout. Budget a wrapper and expect much lower throughput than GPU PPO; report sample budgets honestly.
+- Locally, `morl_baselines` is **not importable** in the mjlab uv environment (`ModuleNotFoundError`), so install/verify the version and `import morl_baselines.multi_policy.capql.capql` before relying on it.
+- **Ideal:** best single-objective values (BC for success; energy and smooth checkpoints for the other axes).
+- **Nadir:** worst of `{zero, random, hold-home}` per axis.
+- Fix ideal/nadir once and reuse for **all** methods. Never derive them from our own λ-grid.
+- Normalise to `[0,1]` with nadir=0, ideal=1, and use reference point `(-0.1, -0.1, -0.1)` in normalised space so the nadir still contributes volume.
+- If an axis has no known nadir, take the minimum over all methods' evaluated episodes, then freeze it.
+
+### 27.9 Explained variance
+
+Add it in the runner subclass: per head, `1 - Var(R_c - V_c) / Var(R_c)` over each rollout batch, logged to TensorBoard. Compute from the batch returns before the update. It is ~5 lines and more useful live than post-hoc for diagnosing a head that fails to learn.
+
+### 27.10 Order of work
+
+1. `MoVecEnvWrapper` + `tests/test_morl_gae.py`, including a test that `process_env_step` bootstraps timeouts per head.
+2. `MultiHeadRolloutStorage` + `MultiHeadPPO`, fixed weights, no PCGrad.
+3. Checkpoint converter + `PreferenceCommand`.
+4. PCGrad.
+
+Before step 2, the reward-shape checks are confirmed: installed `process_env_step` receives `extras`, and the runner/logger reward path can remain scalar.
