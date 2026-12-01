@@ -21,7 +21,8 @@ This README records **what has been built so far, how it works, what was measure
 | MORL plumbing: `MoVecEnvWrapper` + vector GAE helpers + tests | **Step 1 done** (4 tests pass) |
 | Multi-head storage/PPO + fixed reward scales + training entry point | **Step 2 done** (7 tests pass) |
 | Preference command + λ conditioning + BC converter | **Step 3 done** (12 tests pass) |
-| Multi-head GCR-PPO with PCGrad + per-head TensorBoard logging | **Next** (step 4) |
+| Multi-head GCR-PPO with PCGrad + per-head TensorBoard logging | **Step 4 done** (16 tests pass) |
+| Evaluation / hypervolume grid + safety (CMDP) | Next (steps 5–6) |
 | CMDP safety constraints | Deferred (Month 3) |
 | Vision / DP3 point-cloud policy | Deferred (after MORL baseline) |
 
@@ -66,12 +67,14 @@ sim/ur5e_mjlab/              All current simulation/training/eval code
     vec_env.py               MoVecEnvWrapper: scalar reward_buf + extras["reward_vec"]
     gae.py                   Vector-reward GAE helpers (per-head, timeout bootstrap)
     storage.py               MultiHeadRolloutStorage: [T,E,3] rewards/values/returns/advantages
-    ppo.py                   MultiHeadPPO: multi-head critic, fixed weights or per-sample λ
+    ppo.py                   MultiHeadPPO: multi-head critic, λ weights, PCGrad
+    runner.py                MorlOnPolicyRunner: Metrics/explained_variance logging
     config.py                Fixed reward scales, MORL env cfg, runner cfg/builder
   tests/
     test_morl_gae.py         GAE invariants + wrapper vector/scalar consistency
     test_morl_ppo.py         Storage/generator + fixed-scale env + 1-iteration PPO smoke
     test_morl_preferences.py PreferenceCommand, λ observations, BC converter, λ weights
+    test_morl_pcgrad.py      PCGrad projection + explained-variance TensorBoard routing
   single_objective_setup.py  Shared env/runner config for all gate runs
   generate_ik_demos.py       Closed-loop IK expert → (obs, action) dataset
   behavior_clone.py          BC pretraining → PPO-compatible checkpoint
@@ -1115,6 +1118,8 @@ Per-head normalisation means λ weights normalised advantages, not raw returns. 
 - Compute KL as in the stock path.
 - At a vertex λ, `w=0` for the other heads, so PCGrad is a no-op there. That is expected.
 
+**Implemented as** `MultiHeadPPO._apply_pcgrad` in `morl/ppo.py`, using the vendored GCR-PPO priority mask: `success` is a task head and the other two are penalties, so task heads skip projections against penalties while penalties project against task heads. `pcgrad_full=True` treats all heads as tasks. The projection order is randomised per mini-batch, matching the reference.
+
 ### 27.5 λ injection
 
 - `PreferenceCommand` plus mjlab's built-in command observation term (`generated_commands` if available) in **both** actor and critic groups. Duplicate terms across groups are fine because each group has its own term cfgs.
@@ -1150,7 +1155,7 @@ Per-head normalisation means λ weights normalised advantages, not raw returns. 
 
 ### 27.9 Explained variance
 
-Add it in the runner subclass: per head, `1 - Var(R_c - V_c) / Var(R_c)` over each rollout batch, logged to TensorBoard. Compute from the batch returns before the update. It is ~5 lines and more useful live than post-hoc for diagnosing a head that fails to learn.
+Implemented in `MultiHeadPPO.compute_returns` (per head, `1 - Var(R_c - V_c) / Var(R_c)` over each rollout batch, computed from the returns before the update) and routed to TensorBoard as `Metrics/explained_variance_*` by `MorlLogger` in `morl/runner.py`. It is deliberately computed before the update so a head that fails to learn is visible live rather than only post-hoc.
 
 ### 27.10 Order of work
 
@@ -1185,7 +1190,16 @@ Add it in the runner subclass: per head, `1 - Var(R_c - V_c) / Var(R_c)` over ea
    # 12 passed
    ```
 
-4. PCGrad + per-head explained-variance logging in a runner subclass.
+4. **Done (2026-12-02):** PCGrad + per-head explained-variance logging.
+   - `MultiHeadPPO` gains `use_pcgrad` and `pcgrad_full`. With PCGrad the surrogate is split per head as `L_c = mean(w_c κ · clipped_surrogate(Â_c))`, `torch.autograd.grad` is taken for each head against the actor parameters, and `_apply_pcgrad` projects conflicting gradients before summing them. By default `success` is the only task head and `energy`/`smooth` are penalties projected against task heads only; `pcgrad_full=True` treats every head as a task. Value loss stays unweighted and is added in a separate backward pass before the clip/step, so adaptive-KL and clipped value loss still behave as in the stock path.
+   - `morl/runner.py` adds `MorlOnPolicyRunner` + `MorlLogger`. The algorithm computes per-head `1 - Var(R_c - V_c)/Var(R_c)` from the rollout returns before the update; the logger routes those keys to `Metrics/explained_variance_*` in TensorBoard instead of `Loss/`.
+   - `train_morl.py` gains `--pcgrad` / `--pcgrad-full`, and `make_morl_runner(use_pcgrad=..., pcgrad_full=...)` forwards them.
+   - `tests/test_morl_pcgrad.py` covers task-vs-penalty projection, `pcgrad_full`, non-conflicting gradients, a real PCGrad PPO iteration, and the TensorBoard tag routing.
+
+   ```bash
+   PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run --with mjlab --with pytest python -m pytest tests/test_morl_gae.py tests/test_morl_ppo.py tests/test_morl_preferences.py tests/test_morl_pcgrad.py -q
+   # 16 passed
+   ```
 
 Before step 2, the reward-shape checks are confirmed: installed `process_env_step` receives `extras`, and the runner/logger reward path can remain scalar.
 

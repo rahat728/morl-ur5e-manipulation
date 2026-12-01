@@ -13,7 +13,10 @@ Two modes:
   the last three actor-observation dims per sample and turned into
   `w_c = λ_c^p / Σ λ_c^p`.
 
-PCGrad is a later step.
+`use_pcgrad=True` replaces the single weighted-advantage surrogate with
+per-head surrogates whose actor gradients are projected and summed
+(README §27.4). Value loss stays unweighted and is added with a separate
+backward pass.
 """
 
 from __future__ import annotations
@@ -33,8 +36,9 @@ from morl.storage import MultiHeadRolloutStorage
 class MultiHeadPPO(PPO):
   """PPO with a per-objective critic and weighted per-head advantages.
 
-  `reward_weights` is the fixed `w` vector for step 2. Step 3 will replace it
-  with per-episode `lambda` from observations; PCGrad is a later step.
+  `reward_weights` is the fixed `w` vector (step 2). With
+  `use_preferences=True` the algorithm instead reads per-episode `λ` from the
+  last observation dims. `use_pcgrad=True` projects per-head actor gradients.
   """
 
   def __init__(
@@ -47,6 +51,8 @@ class MultiHeadPPO(PPO):
     reward_weights: list[float] | tuple[float, ...] | torch.Tensor | None = None,
     use_preferences: bool = False,
     preference_power: float = 1.0,
+    use_pcgrad: bool = False,
+    pcgrad_full: bool = False,
     **kwargs,
   ) -> None:
     super().__init__(actor, critic, storage, **kwargs)
@@ -78,7 +84,61 @@ class MultiHeadPPO(PPO):
     if self.preference_power <= 0:
       raise ValueError(f"preference_power must be positive, got {preference_power}")
 
+    self.use_pcgrad = bool(use_pcgrad)
+    self.pcgrad_full = bool(pcgrad_full)
+
     self.explained_variance: dict[str, float] = {n: 0.0 for n in self.reward_component_names}
+
+  @torch.no_grad()
+  def _apply_pcgrad(
+    self, objective_grads: list[list[torch.Tensor]]
+  ) -> list[torch.Tensor]:
+    """Project conflicting per-head gradients and sum them (README §27.4).
+
+    Mirrors the vendored GCR-PPO implementation: `success` is a task head and
+    `energy`/`smooth` are penalty heads by default, so penalties are projected
+    against task heads only. `pcgrad_full=True` treats every head as a task.
+    """
+    num_objectives = len(objective_grads)
+    eps = 1e-8
+    flat_grads = torch.stack(
+      [torch.cat([g.flatten() for g in grad_list]) for grad_list in objective_grads]
+    )
+    device = flat_grads.device
+    projected = flat_grads.clone()
+
+    is_task = torch.tensor(
+      [name in self.reward_component_task_rew for name in self.reward_component_names],
+      device=device,
+      dtype=torch.bool,
+    )
+    if self.pcgrad_full:
+      is_task = torch.ones_like(is_task)
+
+    for i in torch.randperm(num_objectives, device=device).tolist():
+      gi = projected[i]
+      for j in torch.randperm(num_objectives, device=device).tolist():
+        if j == i:
+          continue
+        if is_task[i] and not is_task[j]:
+          continue
+        if not is_task[i] and not is_task[j]:
+          continue
+        gj = projected[j]
+        dot = torch.dot(gi, gj)
+        nt2 = torch.dot(gj, gj)
+        if dot < 0.0 and nt2 > 1e-12:
+          gi = gi - (dot / (nt2 + eps)) * gj
+      projected[i] = gi
+
+    combined_flat = projected.sum(dim=0)
+    combined: list[torch.Tensor] = []
+    start = 0
+    for grad in objective_grads[0]:
+      numel = grad.numel()
+      combined.append(combined_flat[start : start + numel].view_as(grad))
+      start += numel
+    return combined
 
   def _batch_weights(self, batch) -> torch.Tensor:
     """Per-sample component weights, shape `[B, C]`.
@@ -161,9 +221,9 @@ class MultiHeadPPO(PPO):
       self.explained_variance[name] = float(ev)
 
   def update(self) -> dict[str, float]:
-    """One PPO update with fixed per-head weights and no PCGrad."""
+    """One PPO update, optionally with PCGrad and per-sample λ."""
     if self.rnd is not None or self.symmetry is not None:
-      raise NotImplementedError("MultiHeadPPO step 2 supports neither RND nor symmetry")
+      raise NotImplementedError("MultiHeadPPO does not support RND or symmetry yet")
 
     mean_value_loss = 0.0
     mean_surrogate_loss = 0.0
@@ -221,16 +281,10 @@ class MultiHeadPPO(PPO):
       weights = self._batch_weights(batch)
       weighted_adv = (adv_norm * weights).sum(dim=-1)
       kappa = 1.0 / (weighted_adv.std() + 1e-8)
-      scaled_adv = kappa * weighted_adv
 
       ratio = torch.exp(
         torch.squeeze(actions_log_prob) - torch.squeeze(batch.old_actions_log_prob)
       )
-      surrogate = -torch.squeeze(scaled_adv) * ratio
-      surrogate_clipped = -torch.squeeze(scaled_adv) * torch.clamp(
-        ratio, 1.0 - self.clip_param, 1.0 + self.clip_param
-      )
-      surrogate_loss = torch.max(surrogate, surrogate_clipped).mean()
 
       # Value loss is unweighted by λ: every head regresses its own return.
       # Sum heads then average the batch, matching the vendored GCR-PPO.
@@ -249,14 +303,53 @@ class MultiHeadPPO(PPO):
         value_loss = value_losses.sum(-1).mean()
         component_value_loss = value_losses.mean(dim=0)
 
-      loss = (
-        surrogate_loss
-        + self.value_loss_coef * value_loss
-        - self.entropy_coef * entropy.mean()
-      )
-
       self.optimizer.zero_grad()
-      loss.backward()
+      if self.use_pcgrad:
+        # Per-head loss L_c = mean(w_c κ · surrogate(Â_c)), then project the
+        # actor gradients and sum (README §27.3 item 6 / §27.4).
+        surrogate = -adv_norm * ratio.unsqueeze(-1)
+        surrogate_clipped = -adv_norm * torch.clamp(
+          ratio, 1.0 - self.clip_param, 1.0 + self.clip_param
+        ).unsqueeze(-1)
+        component_surrogate_losses = (
+          torch.max(surrogate, surrogate_clipped) * weights * kappa
+        ).mean(dim=0)
+        surrogate_loss = component_surrogate_losses.sum()
+
+        actor_params = [p for p in self.actor.parameters() if p.requires_grad]
+        component_grads: list[list[torch.Tensor]] = []
+        for component in range(self.storage.num_components):
+          grads = torch.autograd.grad(
+            component_surrogate_losses[component],
+            actor_params,
+            retain_graph=True,
+            create_graph=False,
+            allow_unused=True,
+          )
+          component_grads.append(
+            [
+              g if g is not None else torch.zeros_like(p)
+              for g, p in zip(grads, actor_params)
+            ]
+          )
+        for param, grad in zip(actor_params, self._apply_pcgrad(component_grads)):
+          param.grad = grad
+        (self.value_loss_coef * value_loss - self.entropy_coef * entropy.mean()).backward()
+      else:
+        # Without PCGrad: one clipped surrogate on the weighted advantage.
+        scaled_adv = kappa * weighted_adv
+        surrogate = -torch.squeeze(scaled_adv) * ratio
+        surrogate_clipped = -torch.squeeze(scaled_adv) * torch.clamp(
+          ratio, 1.0 - self.clip_param, 1.0 + self.clip_param
+        )
+        surrogate_loss = torch.max(surrogate, surrogate_clipped).mean()
+        loss = (
+          surrogate_loss
+          + self.value_loss_coef * value_loss
+          - self.entropy_coef * entropy.mean()
+        )
+        loss.backward()
+
       if self.is_multi_gpu:
         self.reduce_parameters()
       nn.utils.clip_grad_norm_(self.actor.parameters(), self.max_grad_norm)

@@ -22,6 +22,9 @@ Run from `sim/ur5e_mjlab/`:
     uv run --with mjlab python train_morl.py --preference-mode sample \
         --bc-checkpoint .../model_0_lambda.pt --iterations 100 \
         --num-envs 2048 --device cuda:0
+
+Add `--pcgrad` to project conflicting per-head actor gradients (README §27.4);
+`--pcgrad-full` removes the task/penalty priority mask.
 """
 
 from __future__ import annotations
@@ -72,6 +75,16 @@ def main() -> None:
   ap.add_argument("--preference-power", type=float, default=1.0)
   ap.add_argument("--preference-alpha", type=float, default=0.5)
   ap.add_argument("--preference-special-prob", type=float, default=0.10)
+  ap.add_argument(
+    "--pcgrad",
+    action="store_true",
+    help="Project per-head actor gradients and sum (README §27.4).",
+  )
+  ap.add_argument(
+    "--pcgrad-full",
+    action="store_true",
+    help="Treat every head as a task head in PCGrad (no penalty priority).",
+  )
   ap.add_argument("--iterations", type=int, default=100)
   ap.add_argument("--num-envs", type=int, default=8)
   ap.add_argument("--steps-per-env", type=int, default=24)
@@ -156,6 +169,8 @@ def main() -> None:
     reward_weights=weights.tolist(),
     use_preferences=use_preferences,
     preference_power=args.preference_power,
+    use_pcgrad=args.pcgrad,
+    pcgrad_full=args.pcgrad_full,
   )
 
   if args.bc_checkpoint is not None:
@@ -170,6 +185,7 @@ def main() -> None:
   print(f"Objectives:      {runner.env.reward_component_names}")
   print(f"Env weights:     {[env.reward_manager.get_term_cfg(n).weight for n in env.reward_manager.active_terms]}")
   print(f"Preference mode: {args.preference_mode}")
+  print(f"PCGrad:          {args.pcgrad} (full={args.pcgrad_full})")
   print(f"Fixed lambda:    {weights.tolist()}")
   print(f"Log dir:         {log_dir}")
   print(f"Device:          {args.device}  envs: {args.num_envs}")

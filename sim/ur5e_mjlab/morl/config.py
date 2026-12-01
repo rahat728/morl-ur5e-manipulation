@@ -1,9 +1,11 @@
-"""Config helpers for the fixed-weight multi-head MORL baseline (step 2).
+"""Config helpers for the multi-head MORL env and runner (steps 2–4).
 
 The env keeps exactly the three MOMDP reward terms so
 `get_reward_vector(env).sum(-1) == env.reward_buf` still holds. Fixed
 per-objective scales are applied as reward-term **weights** (README §27.6),
 and the self-collision penalty is folded into the success component.
+`make_morl_env_cfg(preference=True)` adds the `PreferenceCommand` λ term and
+`make_morl_runner` enables fixed weights, per-sample λ, and/or PCGrad.
 """
 
 from __future__ import annotations
@@ -13,13 +15,13 @@ from dataclasses import asdict
 from mjlab.envs import mdp as base_mdp
 from mjlab.managers.observation_manager import ObservationTermCfg
 from mjlab.rl import (
-  MjlabOnPolicyRunner,
   RslRlModelCfg,
   RslRlOnPolicyRunnerCfg,
   RslRlPpoAlgorithmCfg,
 )
 
 import mdp as ur5e_mdp
+from morl.runner import MorlOnPolicyRunner
 from reaching_env_cfg import (
   EPISODE_LENGTH_S,
   PREFERENCE_COMMAND_NAME,
@@ -161,17 +163,22 @@ def make_morl_runner(
   *,
   use_preferences: bool = False,
   preference_power: float = PREFERENCE_POWER,
-) -> MjlabOnPolicyRunner:
+  use_pcgrad: bool = False,
+  pcgrad_full: bool = False,
+) -> MorlOnPolicyRunner:
   """Build the runner and inject MORL options into the algorithm cfg.
 
   `reward_weights` is a fixed preference vector `w` (normalised inside
   `MultiHeadPPO`). With `use_preferences=True`, the algorithm instead reads
   per-sample `λ` from the last three observation dims; `reward_weights` then
-  only serves as a fallback/logging value.
+  only serves as a fallback/logging value. `use_pcgrad` enables per-head
+  gradient projection; `pcgrad_full` treats every head as a task head.
   """
   cfg = asdict(runner_cfg)
   if reward_weights is not None:
     cfg["algorithm"]["reward_weights"] = list(reward_weights)
   cfg["algorithm"]["use_preferences"] = bool(use_preferences)
   cfg["algorithm"]["preference_power"] = float(preference_power)
-  return MjlabOnPolicyRunner(env, cfg, str(log_dir), device)
+  cfg["algorithm"]["use_pcgrad"] = bool(use_pcgrad)
+  cfg["algorithm"]["pcgrad_full"] = bool(pcgrad_full)
+  return MorlOnPolicyRunner(env, cfg, str(log_dir), device)
