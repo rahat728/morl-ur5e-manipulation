@@ -11,8 +11,10 @@ The pre-MORL success gate is tightened and the action-rate limiter is implemente
 
 - **Success:** `success_mode="final"` is the default (`position_error < 0.05 m` at the terminal step before timeout). `ever` keeps the old sticky metric for comparison; `dwell` requires 20 consecutive in-goal steps (0.4 s). A fly-through no longer counts as success.
 - **Action limit:** `--action-rate-limit RAD_S` clamps the applied joint-target delta at `v_max * step_dt` while leaving the raw action in the observation. Default is `None` for old checkpoints.
-- **Selected cap:** `0.6 rad/s`. On the 24-D BC checkpoint it keeps final and dwell-20 success at `1.00`, lowers EE p95 speed from `1.03` to `0.41 m/s` (under the `0.43 m/s` rig bound), and reaches the first goal at `3.04 s` of the 6 s episode. `0.5 rad/s` is the conservative alternative (`0.35 m/s` p95, `3.61 s`).
-- **Validation:** `24 passed`; before/after table is in `README.md` §27.7 and the gate criteria in §6. Old checkpoints are not re-trained under the cap yet; regenerate IK demos + BC with `--action-rate-limit 0.6` before the baseline comparison.
+- **Selected cap:** `0.6 rad/s`. On the original BC checkpoint it keeps final and dwell-20 success at `1.00`, lowers EE p95 speed from `1.03` to `0.41 m/s` (under the `0.43 m/s` rig bound), and reaches the first goal at `3.04 s` of the 6 s episode. `0.5 rad/s` is the conservative alternative (`0.35 m/s` p95, `3.61 s`).
+- **Regenerated baseline:** 57,600 full-episode IK samples and a 40-epoch BC checkpoint under the cap. Five-seed, 16-env gate: final error `0.0186 m`, final/dwell-20 success `0.9625`, EE p95 `0.39 m/s`, zero collisions. The 3/80 misses are far targets that time out under the cap; report this honestly instead of claiming 100%.
+- **Objective correlation:** on the limited BC rollout, energy vs smooth is `+0.879` (redundant), while energy vs `|Δaction|` is `+0.005`. Keep `success/energy/smooth` for the first fixed-λ vertices and log action-change/jerk as diagnostics; only replace smooth if the vertex front shows a genuinely independent axis.
+- **Validation:** `24 passed`; before/after table is in `README.md` §27.7 and the gate criteria in §6.
 
 ---
 

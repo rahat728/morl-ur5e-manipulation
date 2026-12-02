@@ -417,22 +417,27 @@ Generated fixed-target run for the converted BC checkpoint at λ=(1,0,0): **299 
 
 ### 5.1 Success gate — **passed**
 
-Baseline checkpoint: `/home/rahat/log/rsl_rl/ur5e_bc/random_target_large/model_0.pt`
+Baseline checkpoint: `/home/rahat/log/rsl_rl/ur5e_bc/random_target_large_lr06/model_0.pt`
 
-Protocol: random targets, 16 envs × 150 steps, seeds 42–46.
+Protocol: random targets, 16 envs × 300 steps (full 6 s episode), seeds 42–46, `--action-rate-limit 0.6 --success-mode final`.
 
 | Metric | Mean |
 | --- | --- |
-| Final `position_error` | **0.0125 m** |
-| Final success (`error < 0.05 m`) | **1.00** |
-| `episode_success` (final; old `ever` gave the same value) | **1.00** |
+| Final `position_error` | **0.0186 m** |
+| Final success (`error < 0.05 m`) | **0.9625** |
+| `episode_success` (dwell-20) | **0.9625** |
+| Time to first goal (reached envs) | **3.04 s** |
+| EE speed max / p95 | **0.58 / 0.39 m/s** |
 | Self-collision fraction | **0.00** |
+
+The three failures are far targets that the `0.6 rad/s` target cap cannot reach before the 6 s timeout (3/80 env-episodes across the five seeds). Final and dwell-20 success are identical because the failures never enter the goal, so there is nothing for dwell to recover. This is the honest limited baseline: it is slower than the unlimited BC but stays inside the rig speed bound.
 
 Comparisons that motivated choosing BC:
 
 | Policy | Final error | Final / episode success | Self-collision |
 | --- | --- | --- | --- |
-| BC (`model_0.pt`), seed 42 | 0.0135 m | 1.00 / 1.00 | 0.00 |
+| Limited BC (`random_target_large_lr06`), 5-seed mean | 0.0186 m | 0.9625 / 0.9625 | 0.00 |
+| Unlimited BC (`random_target_large`), 16×150 protocol | 0.0125 m | 1.00 / 1.00 | 0.00 |
 | Old PPO finetune `.../20261201_133326/model_99.pt` | 0.0969 m | 0.00 / 0.00 | 0.00 |
 | Conservative PPO finetune `.../20261201_172514/model_119.pt` | 0.0423 m | 0.75 / 0.8125 | 0.00 |
 | Conservative PPO finetune, 5-seed mean | 0.0445 m | 0.713 / 0.788 | 0.00 |
@@ -502,7 +507,7 @@ Interpretation: after scaling, PPO reduced acceleration by ~100× versus random 
 
 | Objective | Pass criterion | Current result |
 | --- | --- | --- |
-| `success` | final `position_error < 0.05 m` and `episode_success > 0` on random-target eval | Pass (BC: 0.0125 m, 1.00/1.00) |
+| `success` | final `position_error < 0.05 m` and `episode_success > 0` on random-target eval | Pass (limited BC: 0.0186 m, 0.9625 final/dwell over 5 seeds; 3/80 far-target timeouts) |
 | `energy` | finite reward with a clear reduction in `\|actuator_force · joint_vel\|` vs random actions; collapse toward zero is acceptable for a *learnability* check | Pass (-3.32 vs -180.04) |
 | `smooth` | finite reward with reduced `sum(qddot²)` vs random actions and no self-collision | Pass only after `acc_scale=1e4` (1412 vs 140944) |
 
@@ -516,8 +521,9 @@ All paths are under `/home/rahat/log/rsl_rl/` (gitignored).
 
 | Purpose | Path |
 | --- | --- |
-| BC demos (random target) | `ur5e_demos/random_target.pt` |
-| **BC success baseline** | `ur5e_bc/random_target_large/model_0.pt` |
+| BC demos (random target, `0.6 rad/s` cap) | `ur5e_demos/random_target_large_lr06.pt` |
+| **BC success baseline (limited)** | `ur5e_bc/random_target_large_lr06/model_0.pt` |
+| Old unlimited BC baseline | `ur5e_bc/random_target_large/model_0.pt` |
 | Old PPO finetune (regressed) | `ur5e_success_only/20261201_133326/model_99.pt` |
 | Conservative PPO finetune (regressed) | `ur5e_success_only/20261201_172514/model_119.pt` |
 | Energy gate checkpoint | `ur5e_energy_only/20261201_180209/model_99.pt` |
@@ -565,16 +571,17 @@ Wire the MORL baseline:
 Run everything from `sim/ur5e_mjlab/`.
 
 ```bash
-# 1. IK demos (random target = passing baseline)
+# 1. IK demos (random target, 0.6 rad/s cap, full 6 s episodes)
 uv run --with mjlab python generate_ik_demos.py \
-  --episodes 12 --steps-per-episode 120 --num-envs 8 \
-  --output /home/rahat/log/rsl_rl/ur5e_demos/random_target.pt
+  --episodes 24 --steps-per-episode 300 --num-envs 8 \
+  --action-rate-limit 0.6 \
+  --output /home/rahat/log/rsl_rl/ur5e_demos/random_target_large_lr06.pt
 
 # 2. Behavior cloning
 uv run --with mjlab python behavior_clone.py \
-  --demos /home/rahat/log/rsl_rl/ur5e_demos/random_target.pt \
-  --output-dir /home/rahat/log/rsl_rl/ur5e_bc/random_target_large \
-  --epochs 25
+  --demos /home/rahat/log/rsl_rl/ur5e_demos/random_target_large_lr06.pt \
+  --output-dir /home/rahat/log/rsl_rl/ur5e_bc/random_target_large_lr06 \
+  --epochs 40 --eval-steps 300 --action-rate-limit 0.6
 
 # 3. Single-objective PPO (used for energy/smooth gates)
 uv run --with mjlab python train_single_objective.py \
@@ -587,14 +594,19 @@ uv run --with mjlab python evaluate_objective.py \
   --checkpoint /home/rahat/log/rsl_rl/ur5e_smooth_only/20261201_183707/model_99.pt \
   --steps 150 --num-envs 8 --seed 42
 
+# 4b. Per-step objective correlation under the cap
+PYTHONPATH=. uv run --with mjlab python analyze_objective_correlation.py \
+  --checkpoint /home/rahat/log/rsl_rl/ur5e_bc/random_target_large_lr06/model_0.pt \
+  --action-rate-limit 0.6
+
 # 5. Env / vector-reward consistency check
 uv run --with mjlab python smoke_test_env.py --device cpu
 
-# 6. Live viewer
+# 6. Live viewer (limited success baseline)
 uv run --with mjlab python view_policy.py \
-  --checkpoint-dir /home/rahat/log/rsl_rl/ur5e_bc/random_target_large \
-  --checkpoint /home/rahat/log/rsl_rl/ur5e_bc/random_target_large/model_0.pt \
-  --random-target --device cpu --port 8080
+  --checkpoint-dir /home/rahat/log/rsl_rl/ur5e_bc/random_target_large_lr06 \
+  --checkpoint /home/rahat/log/rsl_rl/ur5e_bc/random_target_large_lr06/model_0.pt \
+  --random-target --device cpu --port 8080 --action-rate-limit 0.6
 
 # 7. MORL visual check + live viewer
 PYTHONPATH=. uv run --with mjlab python visualize_morl.py \
@@ -670,9 +682,12 @@ Which command produced which recorded artifact.
 
 | Artifact / result | Command (run from `sim/ur5e_mjlab/`) | Notes |
 | --- | --- | --- |
-| `ur5e_demos/random_target.pt` | `generate_ik_demos.py --episodes 12 --steps-per-episode 120 --num-envs 8 --output .../random_target.pt` | No `--fixed-target`; this produced the passing BC baseline data. |
-| `ur5e_bc/random_target_large/model_0.pt` | `behavior_clone.py --demos .../random_target.pt --output-dir .../random_target_large --epochs 25` | Writes `bc_history.json` with train/val MSE and eval metrics. |
-| Success sweep mean `0.0125 m` / `1.00` | `evaluate_policy.py --checkpoint .../model_0.pt --random-target --num-envs 16 --steps 150 --seed {42,43,44,45,46}` | Raw output `/tmp/opencode/eval_sweep.json`. |
+| `ur5e_demos/random_target_large_lr06.pt` | `generate_ik_demos.py --episodes 24 --steps-per-episode 300 --num-envs 8 --action-rate-limit 0.6 --output .../random_target_large_lr06.pt` | Full-episode data under the chosen cap (57,600 samples, 0 skipped). |
+| `ur5e_bc/random_target_large_lr06/model_0.pt` | `behavior_clone.py --demos .../random_target_large_lr06.pt --output-dir .../random_target_large_lr06 --epochs 40 --eval-steps 300 --action-rate-limit 0.6` | **Limited success baseline**; 5-seed gate `0.0186 m` / `0.9625`. |
+| `ur5e_demos/random_target.pt` | `generate_ik_demos.py --episodes 12 --steps-per-episode 120 --num-envs 8 --output .../random_target.pt` | Historical unlimited demos; the old BC baseline used the 24-episode `random_target_large.pt` variant. |
+| `ur5e_bc/random_target_large/model_0.pt` | `behavior_clone.py --demos .../random_target_large.pt --output-dir .../random_target_large --epochs 40` | Old unlimited BC baseline; superseded by the limited checkpoint. |
+| Success sweep, old unlimited BC `0.0125 m` / `1.00` | `evaluate_policy.py --checkpoint .../random_target_large/model_0.pt --random-target --num-envs 16 --steps 150 --seed {42,43,44,45,46}` | Historical 16×150 protocol. |
+| Success gate, limited BC `0.0186 m` / `0.9625` | `evaluate_objective.py --objective success --checkpoint .../random_target_large_lr06/model_0.pt --num-envs 16 --steps 300 --action-rate-limit 0.6 --success-mode {final,dwell} --seed {42,43,44,45,46}` | Full 6 s episodes; 3/80 far-target timeouts. |
 | Old finetune `20261201_133326/model_99.pt` | `train_single_objective.py --objective success --fixed-target --resume .../fixed_target/model_0.pt --iterations 300 --num-envs 8 --steps-per-env 24 --device cpu` | Regressed to `0.0969 m`. |
 | Conservative finetune `20261201_172514/model_119.pt` | same as above plus `--learning-rate 3e-5 --num-learning-epochs 1 --init-std 0.05 --entropy-coef 0.0 --iterations 120` | Regressed to `0.0423 m`; 5-seed mean `0.0445 m`. |
 | Energy gate `20261201_180209/model_99.pt` | `train_single_objective.py --objective energy --iterations 100 --num-envs 8 --steps-per-env 24 --device cpu --seed 42` | Mean reward `-3.32` on deterministic eval. |
@@ -1220,7 +1235,24 @@ Measured BC eval-only table (same checkpoint, 299 recorded steps, 8 envs, random
 | **`0.6`** | **`0.0087 m`** | **`1.00`** | **`1.00`** | **`3.04 s`** | **`0.54 m/s`** | **`0.41 m/s`** | **`0.00`** |
 | `0.5` | `0.0087 m` | `1.00` | `1.00` | `3.61 s` | `0.48 m/s` | `0.35 m/s` | `0.00` |
 
-`0.6 rad/s` is the loosest tested cap whose p95 EE speed (`0.41 m/s`) is under the `0.43 m/s` rig bound. It still passes final and dwell-20 success with ~3 s of the 6 s episode left, so it is the recommended training cap. The unfiltered `0.0087 m` final error in every row is expected: the BC policy reaches early and holds, so the cap changes the transient, not the settled pose. Re-generate IK demos and BC with the chosen cap before comparing a retrained policy.
+`0.6 rad/s` is the loosest tested cap whose p95 EE speed (`0.41 m/s`) is under the `0.43 m/s` rig bound. It still passes final and dwell-20 success with ~3 s of the 6 s episode left, so it is the recommended training cap. The unfiltered `0.0087 m` final error in every row is expected: the BC policy reaches early and holds, so the cap changes the transient, not the settled pose.
+
+**Chosen cap applied end-to-end (2026-12-02).** IK demos were regenerated with the cap and full-length episodes: `/home/rahat/log/rsl_rl/ur5e_demos/random_target_large_lr06.pt` (24 episodes × 300 steps × 8 envs = 57,600 samples, 0 skipped collision steps). BC used the same hyperparameters as the original baseline (40 epochs, batch 256, lr `1e-3`) and wrote `/home/rahat/log/rsl_rl/ur5e_bc/random_target_large_lr06/model_0.pt`. The old 120-step demos were not reused because the limited expert needs ~152 steps to first reach the target, so 120-step recordings truncated before arrival.
+
+The regenerated baseline on the full 6 s episode (16 envs, seeds 42–46) gives final error `0.0186 m`, final and dwell-20 success `0.9625`, EE speed p95 `0.39 m/s` (max `0.58 m/s`), and zero self-collisions. It is slightly less accurate than the unlimited BC (`0.0125 m`) but no longer violates the speed bound; the 3/80 misses are far targets that time out under the cap. Use this checkpoint as the success reference for the MORL runs.
+
+**Objective correlation under the limiter** (per-step, 299 steps × 8 envs = 2,392 samples from the limited BC rollout, full 3-term reward vector):
+
+| Pair | Pearson |
+| --- | ---: |
+| success reward vs energy | `+0.847` |
+| success reward vs smooth | `+0.774` |
+| energy vs smooth | `+0.879` |
+| energy vs mean \|Δaction\| | `+0.005` |
+| smooth vs mean \|Δaction\| | `+0.025` |
+| energy vs mean \|Δjerk\| | `-0.446` |
+
+Energy and smooth remain strongly correlated (`0.879`), so the 3-D front is likely effectively 2-D on this task. Action-change is nearly independent, but it is degenerate on BC (mean `|Δaction| = 0.0029`) and can be minimised by a constant policy. Decision: keep `success / energy / smooth` for the first fixed-λ vertex runs, log action-change and jerk as diagnostics, and only replace smooth if the vertex front shows a genuinely independent action-change axis. Do not claim a 3-D front from these correlations alone.
 
 ### 27.8 Baselines and hypervolume
 
@@ -1302,6 +1334,8 @@ Implemented in `MultiHeadPPO.compute_returns` (per head, `1 - Var(R_c - V_c) / V
    - `RateLimitedJointPositionActionCfg` caps the applied joint-target delta at `v_max * step_dt` while preserving the raw action for the `actions` observation.
    - Both are wired through `make_env_cfg`, `make_morl_env_cfg`, training, demo generation, evaluation, visualization, and viewers via `--success-mode` / `--action-rate-limit`.
    - BC eval-only sweep (above) selects `0.6 rad/s`: final and dwell-20 success stay `1.00`, p95 EE speed drops from `1.03` to `0.41 m/s`, and time to first goal is `3.04 s` of the 6 s episode. The cap is not yet the default, so old checkpoints keep their original dynamics; new demos/BC/RL should pass `--action-rate-limit 0.6`.
+   - Regenerated the baseline under the cap: 57,600 full-episode IK samples (`random_target_large_lr06.pt`) and a 40-epoch BC checkpoint (`random_target_large_lr06/model_0.pt`). Five-seed, 16-env gate: final error `0.0186 m`, final/dwell-20 success `0.9625`, EE p95 `0.39 m/s`, zero collisions. The 3/80 misses are far targets that time out under the cap.
+   - Per-step objective correlation on the limited BC rollout: energy vs smooth `+0.879` (redundant), energy vs `|Δaction|` `+0.005` (independent but near-degenerate on BC). Keep the three objectives for the first fixed-λ vertices, log action-change as a diagnostic, and revisit the smooth axis only if the vertex front supports it.
    - Tests cover non-sticky final success, old sticky `ever`, dwell counting, and both the cap and the preserved raw action.
 
    ```bash
