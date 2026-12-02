@@ -23,6 +23,7 @@ from mjlab.rl import (
 import mdp as ur5e_mdp
 from morl.runner import MorlOnPolicyRunner
 from reaching_env_cfg import (
+  COMMAND_NAME,
   EPISODE_LENGTH_S,
   PREFERENCE_COMMAND_NAME,
   SELF_COLLISION_SENSOR,
@@ -59,6 +60,7 @@ def make_morl_env_cfg(
   *,
   preference: bool = False,
   fixed_lambda: tuple[float, float, float] | None = None,
+  fixed_target: bool = False,
 ):
   """Three-objective env with fixed rescaling and safety folded into success.
 
@@ -69,10 +71,15 @@ def make_morl_env_cfg(
   With `preference=True`, a `PreferenceCommand` samples `λ` per episode and
   `generated_commands` appends it as the **last three** dimensions of both the
   actor and critic observations (24 → 27). `fixed_lambda` pins `λ` instead,
-  for evaluation or fixed-preference training.
+  for evaluation or fixed-preference training. `fixed_target` pins the reach
+  target across episodes (evaluation comparisons).
   """
   cfg = make_ur5e_reaching_env_cfg(num_envs=num_envs, play=play)
   cfg.scale_rewards_by_dt = False
+
+  if fixed_target:
+    cfg.commands[COMMAND_NAME].difficulty = "fixed"
+    cfg.commands[COMMAND_NAME].fixed_target = (0.4, 0.0, 0.3)
 
   terms = tuple(cfg.rewards)
   expected = ("success", "energy", "smooth")

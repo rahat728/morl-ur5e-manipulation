@@ -21,7 +21,7 @@ from mjlab.rl import RslRlVecEnvWrapper
 from tensordict import TensorDict
 
 import mdp as ur5e_mdp
-from reaching_env_cfg import COMMAND_NAME, SELF_COLLISION_SENSOR
+from reaching_env_cfg import COMMAND_NAME, EE_SITE, SELF_COLLISION_SENSOR
 from single_objective_setup import OBJECTIVES, make_env_cfg, make_runner, make_runner_cfg
 
 
@@ -68,8 +68,11 @@ def main() -> None:
 
   command = env.command_manager.get_term(COMMAND_NAME)
   robot = env.scene["robot"]
+  ee_ids = robot.find_sites(EE_SITE)[0]
   obs, _ = vec.reset()
   successes = torch.zeros(env.num_envs, device=args.device)
+  min_error = torch.full((env.num_envs,), float("inf"), device=args.device)
+  speeds: list[torch.Tensor] = []
 
   reward_sum = 0.0
   action_abs_sum = 0.0
@@ -101,6 +104,14 @@ def main() -> None:
       successes = torch.maximum(
         successes, command.metrics["episode_success"].detach()
       )
+      min_error = torch.minimum(
+        min_error, command.metrics["position_error"].detach()
+      )
+      speeds.append(
+        torch.norm(
+          robot.data.site_lin_vel_w[:, ee_ids].squeeze(1), dim=-1
+        ).detach()
+      )
       collisions = ur5e_mdp.r_self_collision(
         env, SELF_COLLISION_SENSOR, 5.0
       )
@@ -114,11 +125,14 @@ def main() -> None:
   threshold = command.cfg.success_threshold
   steps_done = step + 1
   names = list(env.reward_manager.active_terms)
+  all_speeds = torch.cat([s.flatten() for s in speeds])
 
   print(f"Evaluated {steps_done} steps from {args.checkpoint}")
   print(f"  objective:                {args.objective}")
   print(f"  mean step reward:         {reward_sum / steps_done:.6f}")
   print(f"  final position error:     {error.mean().item():.4f} m")
+  print(f"  min position error:       {min_error.mean().item():.4f} m "
+        f"(max {min_error.max().item():.4f} m)")
   print(f"  min/max error:            {error.min().item():.4f} / {error.max().item():.4f} m")
   print(f"  final success frac:       {(error < threshold).float().mean().item():.4f}")
   print(f"  episode success:          {successes.mean().item():.4f}")
@@ -127,6 +141,8 @@ def main() -> None:
   print(f"  mean abs joint vel:       {vel_abs_sum / steps_done:.4f} rad/s")
   print(f"  mean abs joint acc:       {acc_abs_sum / steps_done:.4f} rad/s^2")
   print(f"  mean ||qddot||^2 / step:  {sq_acc_sum / steps_done:.4f}")
+  print(f"  EE speed max:             {all_speeds.max().item():.4f} m/s")
+  print(f"  EE speed p95:             {torch.quantile(all_speeds, 0.95).item():.4f} m/s")
   for i, name in enumerate(names):
     print(f"  reward[{name}]:            {term_sum[i].item() / steps_done:.6f}")
   env.close()

@@ -22,7 +22,8 @@ This README records **what has been built so far, how it works, what was measure
 | Multi-head storage/PPO + fixed reward scales + training entry point | **Step 2 done** (7 tests pass) |
 | Preference command + λ conditioning + BC converter | **Step 3 done** (12 tests pass) |
 | Multi-head GCR-PPO with PCGrad + per-head TensorBoard logging | **Step 4 done** (16 tests pass) |
-| Evaluation / hypervolume grid + safety (CMDP) | Next (steps 5–6) |
+| Fixed-λ evaluation + EE-speed logging (`evaluate_morl.py`) | **Step 5 done** (18 tests pass) |
+| Hypervolume grid / baselines; safety (CMDP) | Next (steps 6–7) |
 | CMDP safety constraints | Deferred (Month 3) |
 | Vision / DP3 point-cloud policy | Deferred (after MORL baseline) |
 
@@ -75,6 +76,7 @@ sim/ur5e_mjlab/              All current simulation/training/eval code
     test_morl_ppo.py         Storage/generator + fixed-scale env + 1-iteration PPO smoke
     test_morl_preferences.py PreferenceCommand, λ observations, BC converter, λ weights
     test_morl_pcgrad.py      PCGrad projection + explained-variance TensorBoard routing
+    test_evaluate_morl.py    fixed-target flag + evaluator row fields
   single_objective_setup.py  Shared env/runner config for all gate runs
   generate_ik_demos.py       Closed-loop IK expert → (obs, action) dataset
   behavior_clone.py          BC pretraining → PPO-compatible checkpoint
@@ -82,7 +84,8 @@ sim/ur5e_mjlab/              All current simulation/training/eval code
   train_single_objective.py  Stock rsl_rl PPO on one objective at a time
   train_morl.py              Multi-head MORL training (fixed weights / λ-conditioned)
   evaluate_policy.py         Success-gate deterministic evaluator
-  evaluate_objective.py      Any-objective deterministic evaluator
+  evaluate_objective.py      Any-objective deterministic evaluator (+ EE speed)
+  evaluate_morl.py           Fixed-λ MORL evaluator: success, returns, EE speed
   view_policy.py             Viser live 3D viewer
   smoke_test_env.py          Env + vector-reward consistency checks
 calibration/                 Real-robot calibration (not used in this sim stage)
@@ -892,7 +895,7 @@ TensorBoard scalars already exist for `Loss/ValueLoss/Component_<name>`, `Loss/S
    Appending to the actor breaks direct loading of the 24-input BC checkpoint, so either re-run BC with λ-augmented observations or add a zero-initialised projection that maps the old 24-dim actor into the new input space.
 4. **Checkpoint compatibility.** The BC actor weights are compatible with the new actor **only if the input dimension stays 24**. The single-objective critic has 1 output and is not compatible with the 3-head critic. Plan to load actor-only and randomly initialise the critic.
 5. **Reward-scale sanity.** The GCR `kappa` normalises advantage ratios, but each value head still regresses its own raw reward scale. Keep `acc_scale=1e4` and `scale_rewards_by_dt=False` until curves show a reason to change.
-6. **Evaluation.** Add fixed-preference evaluations (e.g. `λ = (1,0,0)`, `(0,1,0)`, `(0,0,1)`, `(1/3,1/3,1/3)`) and report all three objective returns plus the success gate, before claiming a MORL baseline.
+6. **Evaluation.** Add fixed-preference evaluations (e.g. `λ = (1,0,0)`, `(0,1,0)`, `(0,0,1)`, `(1/3,1/3,1/3)`) and report all three objective returns plus the success gate, before claiming a MORL baseline. **Done (2026-12-02):** `evaluate_morl.py` runs exactly this set, logs EE speed and self-collision, and can write JSON rows for hypervolume.
 
 ---
 
@@ -1142,6 +1145,15 @@ Per-head normalisation means λ weights normalised advantages, not raw returns. 
 - `0.43 m/s` is the Diffusion Policy rig setting, not a UR specification.
 - **Apply the same action-delta limit in sim**, otherwise the policy exploits unlimited targets and the sim-to-real gap grows. With `ACTION_SCALE=1 rad` and `0.02 s` steps, the current policy can command ~`50 rad/s` of target motion.
 
+**Measured 2026-12-02** (300 steps = 6 s, 8 envs, CPU, `play=True`, random targets). `robot.data.site_lin_vel_w` exists, so speed is read directly rather than finite-differenced:
+
+| Checkpoint | Min position error (mean / max) | Episode success | EE speed max | EE speed p95 |
+| --- | ---: | ---: | ---: | ---: |
+| BC success actor (24-D) | `0.0080 / 0.0147 m` | `1.00` | `4.94 m/s` | `1.03 m/s` |
+| Converted BC actor, λ=(1,0,0) (27-D) | `0.0103 / 0.0272 m` | `1.00` | `5.02 m/s` | `0.99 m/s` |
+
+Both pass the `0.05 m` success gate, but p95 EE speed is ~2.3× the cited `0.43 m/s` rig bound and the max is ~11×. The max is the initial reach transient; the p95 is still above the bound. The rate limiter is **not applied yet**: it changes action feasibility, so it needs its own before/after success-gate table rather than being slipped into the training env. `evaluate_objective.py` and `evaluate_morl.py` now report max/p95 so that comparison is one command.
+
 ### 27.8 Baselines and hypervolume
 
 - **CAPQL is confirmed** as the continuous-action, multi-policy replacement for Envelope. It conditions policy and Q-networks on the weight vector. CAPQL samples a new weight vector at every environment step and can show occasional training drops.
@@ -1199,6 +1211,18 @@ Implemented in `MultiHeadPPO.compute_returns` (per head, `1 - Var(R_c - V_c) / V
    ```bash
    PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run --with mjlab --with pytest python -m pytest tests/test_morl_gae.py tests/test_morl_ppo.py tests/test_morl_preferences.py tests/test_morl_pcgrad.py -q
    # 16 passed
+   ```
+
+5. **Done (2026-12-02):** fixed-preference MORL evaluation.
+   - `evaluate_morl.py` pins λ via `PreferenceCommand.set_fixed_lambda`, loads a 27-D actor, and runs full 300-step episodes. It reports per λ: success rate, min position error (mean/max), objective returns, EE speed max/p95, and self-collision fraction; `--json-out` writes the rows for the later hypervolume grid.
+   - Default λ set is the three vertices plus uniform; `--lambda` can be repeated for any grid.
+   - Both evaluators now latch the **minimum** position error over the episode, because the final metric is read after the timeout reset assigns a new target. The success gate is the latched `episode_success` plus `min_error < 0.05 m`.
+   - `make_morl_env_cfg(fixed_target=True)` pins the target for comparable λ rows; `tests/test_evaluate_morl.py` smoke-tests the evaluator fields.
+   - Measured BC at λ=(1,0,0): success `1.00`, min error `0.0103 m` (max `0.0272 m`), EE speed p95 `0.99 m/s` — the speed result is recorded in §27.7.
+
+   ```bash
+   PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run --with mjlab --with pytest python -m pytest tests/test_morl_gae.py tests/test_morl_ppo.py tests/test_morl_preferences.py tests/test_morl_pcgrad.py tests/test_evaluate_morl.py -q
+   # 18 passed
    ```
 
 Before step 2, the reward-shape checks are confirmed: installed `process_env_step` receives `extras`, and the runner/logger reward path can remain scalar.
