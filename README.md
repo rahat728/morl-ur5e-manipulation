@@ -24,7 +24,9 @@ This README records **what has been built so far, how it works, what was measure
 | Multi-head GCR-PPO with PCGrad + per-head TensorBoard logging | **Step 4 done** (16 tests pass) |
 | Fixed-λ evaluation + EE-speed logging + visual check (`evaluate_morl.py`, `visualize_morl.py`) | **Step 5 done** (MP4/HTML report + live viewer) |
 | Stricter success gate + joint-target rate limiter (pre-MORL fixes) | **Done** (24 tests pass; `0.6 rad/s` cap selected) |
-| Hypervolume grid / baselines; safety (CMDP) | Next (after the pre-training fixes) |
+| Regenerated capped BC baseline + objective correlation | **Done** (`0.9625` final/dwell success, `0.0186 m`) |
+| Fixed-λ vertex sweep (CPU, 200 iterations × 4 vertices) | **Done, preliminary** (25 tests pass; BC-anchor needed; front degenerate) |
+| Hypervolume grid / baselines; safety (CMDP) | Next (GPU-scale training or residual/KL design first) |
 | CMDP safety constraints | Deferred (Month 3) |
 | Vision / DP3 point-cloud policy | Deferred (after MORL baseline) |
 
@@ -529,6 +531,8 @@ All paths are under `/home/rahat/log/rsl_rl/` (gitignored).
 | Energy gate checkpoint | `ur5e_energy_only/20261201_180209/model_99.pt` |
 | Smooth gate checkpoint (unscaled, failed) | `ur5e_smooth_only/20261201_181116/model_99.pt` |
 | **Smooth gate checkpoint (scaled, passed)** | `ur5e_smooth_only/20261201_183707/model_99.pt` |
+| Converted 27-D limited BC (`evaluate_morl.py`) | `ur5e_bc/random_target_large_lr06/model_0_lambda.pt` |
+| Fixed-λ CPU vertices (anchored, preliminary) | `ur5e_morl_cpu_vertices/20261203_*/model_199.pt` |
 
 ---
 
@@ -598,6 +602,15 @@ uv run --with mjlab python evaluate_objective.py \
 PYTHONPATH=. uv run --with mjlab python analyze_objective_correlation.py \
   --checkpoint /home/rahat/log/rsl_rl/ur5e_bc/random_target_large_lr06/model_0.pt \
   --action-rate-limit 0.6
+
+# 4c. Fixed-lambda vertex finetune from BC (CPU smoke; needs a frozen-BC anchor)
+PYTHONPATH=. uv run --with mjlab python train_morl.py \
+  --preference-mode none --fixed-lambda 1 0 0 \
+  --bc-checkpoint /home/rahat/log/rsl_rl/ur5e_bc/random_target_large_lr06/model_0.pt \
+  --bc-anchor-coef 1000 --iterations 200 --num-envs 8 --steps-per-env 24 \
+  --device cpu --learning-rate 1e-5 --num-learning-epochs 1 --init-std 0.02 \
+  --action-rate-limit 0.6 --success-mode final \
+  --experiment-name ur5e_morl_cpu_vertices --run-name cv_100_anchor1e3_200
 
 # 5. Env / vector-reward consistency check
 uv run --with mjlab python smoke_test_env.py --device cpu
@@ -1362,3 +1375,39 @@ The scaled per-step values at the BC operating point are therefore roughly `(0.9
 **Collision folding.** `r_success` now accepts `collision_weight`, `sensor_name`, and `force_threshold`. The MORL env sets `collision_weight=0.5`, so the success component is `r_success - 0.5 * r_self_collision`, there is no fourth reward term, and `vector.sum == reward_buf`. The success gate keeps the separate `-0.5` term because `collision_weight` defaults to `0.0`.
 
 Fixed weights are passed to `MultiHeadPPO` as `reward_weights` and normalised inside the algorithm. `train_morl.py --fixed-lambda 0.6 0.2 0.2` remains the 24-D fixed-weight baseline. Step 3 adds the 27-D conditioned path: `--preference-mode fixed` pins λ and `--preference-mode sample` samples it per episode. Observation normalisation is off in both actor and critic (`RslRlModelCfg.obs_normalization=False`), so there is no mean/std state to extend for λ.
+
+### 27.12 Fixed-λ vertex sweep at CPU scale (2026-12-03)
+
+This machine has **no CUDA device** (`torch.cuda.is_available() == False`), so the planned 2048-env GPU run cannot start here. The four fixed-λ vertices were instead finetuned on CPU from the limited 24-D BC checkpoint (`random_target_large_lr06/model_0.pt`) with `--preference-mode none` (constant reward weights, no λ columns), 8 envs × 24 steps, 200 iterations, seed 42, `--action-rate-limit 0.6 --success-mode final`.
+
+**Finding 1 — unanchored finetuning erases the reach basin.** Default PPO settings (`lr=3e-5`, 5 epochs) dropped λ=(1,0,0) success from `1.00` to `0.00` by iteration 50 and raised self-collisions to `13%` by iteration 199. Even `lr=1e-6`, 1 epoch, `init_std=0.02` kept success at 5 updates but lost it by 50. The converted BC actor sits in a narrow basin: tiny mean shifts move the arm off the IK manifold, and the value heads are still cold, so the first updates are dominated by critic error.
+
+**Finding 2 — a frozen-BC action-mean anchor fixes stability.** `MultiHeadPPO.set_bc_anchor(coef)` deep-copies the loaded actor, freezes it, and adds `coef · MSE(π_mean, π_BC_mean)` to the actor loss (`train_morl.py --bc-anchor-coef`). With `coef=1000`, `lr=1e-5`, 1 epoch, all four vertices stayed collision-free.
+
+**Finding 3 — the anchored front is nearly degenerate at this scale.** 16 envs × 300 steps, seed 42, matching λ per row:
+
+| Policy | λ | Success | Min err | Max err | EE p95 | Coll | `R_success` | `R_energy` | `R_smooth` |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| BC baseline | (1,0,0) | 1.000 | 0.0117 | 0.0233 | 0.405 | 0.000 | 172.79 | −156.62 | −48.61 |
+| cv_100, anchor 1000 | (1,0,0) | 1.000 | 0.0122 | 0.0234 | 0.408 | 0.000 | 172.35 | −158.32 | −46.90 |
+| cv_010, anchor 1000 | (0,1,0) | 1.000 | 0.0311 | 0.0475 | 0.450 | 0.000 | 164.00 | −174.54 | −44.65 |
+| cv_001, anchor 1000 | (0,0,1) | 0.375 | 0.0529 | 0.0731 | 0.437 | 0.000 | 149.04 | −168.51 | −40.60 |
+| cv_111, anchor 1000 | (⅓,⅓,⅓) | 1.000 | 0.0309 | 0.0491 | 0.416 | 0.000 | 163.29 | −158.17 | −44.04 |
+| cv_010, anchor 100 | (0,1,0) | 0.312 | 0.0633 | 0.1196 | 0.383 | 0.000 | 143.93 | −148.40 | −44.72 |
+
+The strong anchor keeps success but also keeps the policy near BC, so the energy vertex does **not** improve `R_energy` (−174.5 vs BC −156.6). A weaker anchor (`coef=100`) does improve energy (−148.4, ~5%) but collapses success to `0.31`. That is a real trade-off direction, but a single point with a large success loss is not yet a usable Pareto front. The smooth vertex lowers `R_smooth` (−40.6) at the cost of success (`0.375`), which is at least directionally correct.
+
+**Decision.** Do not build the hypervolume grid on this CPU front. It is recorded as a stability/engineering result, not as evidence about the objective geometry. Before the GPU vertex sweep, evaluate one of:
+
+1. **From-scratch multi-head PPO at GPU scale** (1024–2048 envs, several seeds) rather than finetuning the narrow BC actor. This is the cleanest comparison to CAPQL/PGMORL, which also train from scratch.
+2. **KL-regularised finetuning** (`desired_kl` trust region against the BC mean) or a **residual policy** on top of BC, with the anchor coefficient annealed instead of fixed.
+3. **Reward/curriculum check** — confirm the energy axis is reachable without moving through the success-basin boundary; the target distribution may need nearer targets or a longer episode for the slow-energy policy.
+
+Artifacts (gitignored, under `/home/rahat/log/rsl_rl/ur5e_morl_cpu_vertices/`): `20261203_000255/cv_100_anchor1e3_200` (λ=(1,0,0)), `20261203_001014/cv_010_anchor1e3`, `20261203_003206/cv_001_anchor1e3`, `20261203_004216/cv_111_anchor1e3`, `20261203_005559/cv_010_anchor1e2`. The 24-D vertex checkpoints were converted with `convert_bc_checkpoint.py` (zero λ columns) only for `evaluate_morl.py`; the conversion is behaviourally neutral.
+
+**Tests.** `tests/test_morl_ppo.py` now also asserts that the anchor freezes an independent copy, does not share parameters with the trainable actor, survives one real update, clears at coefficient 0, and rejects a negative coefficient.
+
+```bash
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run --with mjlab --with pytest python -m pytest tests/ -q
+# 25 passed
+```

@@ -115,6 +115,12 @@ def main() -> None:
     default=None,
     help="Optional BC checkpoint; loads the actor only (24-D input).",
   )
+  ap.add_argument(
+    "--bc-anchor-coef",
+    type=float,
+    default=0.0,
+    help="Weight of the frozen-BC action-mean MSE anchor (0 disables it).",
+  )
   ap.add_argument("--experiment-name", default="ur5e_morl")
   ap.add_argument("--run-name", default=None)
   ap.add_argument(
@@ -198,6 +204,12 @@ def main() -> None:
       map_location=args.device,
     )
     print(f"Loaded actor from {args.bc_checkpoint}")
+
+  if args.bc_anchor_coef > 0.0:
+    if args.bc_checkpoint is None:
+      raise SystemExit("--bc-anchor-coef requires --bc-checkpoint")
+    runner.alg.set_bc_anchor(args.bc_anchor_coef)
+    print(f"BC anchor:       coef={args.bc_anchor_coef}")
 
   print(f"Objectives:      {runner.env.reward_component_names}")
   print(f"Env weights:     {[env.reward_manager.get_term_cfg(n).weight for n in env.reward_manager.active_terms]}")

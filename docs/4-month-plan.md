@@ -5,7 +5,7 @@
 **Method:** DP3 point-cloud encoder → multi-head MO critic (GCR-PPO-style asymmetric PCGrad) → preference-conditioned diffusion policy → UR5, safety as CMDP constraint.
 **Strategy:** Keep the **parallel sim + real** tracks, compressed by reusing existing code, cutting ablations to 2, cutting baselines to 3, and writing continuously.
 
-## Status snapshot (2026-12-02)
+## Status snapshot (2026-12-03)
 
 The pre-MORL success gate is tightened and the action-rate limiter is implemented before GPU training, so every later Pareto point is measured on the same feasible dynamics.
 
@@ -14,7 +14,9 @@ The pre-MORL success gate is tightened and the action-rate limiter is implemente
 - **Selected cap:** `0.6 rad/s`. On the original BC checkpoint it keeps final and dwell-20 success at `1.00`, lowers EE p95 speed from `1.03` to `0.41 m/s` (under the `0.43 m/s` rig bound), and reaches the first goal at `3.04 s` of the 6 s episode. `0.5 rad/s` is the conservative alternative (`0.35 m/s` p95, `3.61 s`).
 - **Regenerated baseline:** 57,600 full-episode IK samples and a 40-epoch BC checkpoint under the cap. Five-seed, 16-env gate: final error `0.0186 m`, final/dwell-20 success `0.9625`, EE p95 `0.39 m/s`, zero collisions. The 3/80 misses are far targets that time out under the cap; report this honestly instead of claiming 100%.
 - **Objective correlation:** on the limited BC rollout, energy vs smooth is `+0.879` (redundant), while energy vs `|Δaction|` is `+0.005`. Keep `success/energy/smooth` for the first fixed-λ vertices and log action-change/jerk as diagnostics; only replace smooth if the vertex front shows a genuinely independent axis.
-- **Validation:** `24 passed`; before/after table is in `README.md` §27.7 and the gate criteria in §6.
+- **Fixed-λ vertices (CPU, preliminary):** no CUDA device is available here, so the 2048-env GPU run is deferred. Four 24-D vertices were finetuned on CPU from the limited BC actor with `--preference-mode none`, 8 envs × 24 steps, 200 iterations. Default PPO (`lr=3e-5`) erases BC success within 50 updates; a frozen-BC action-mean anchor (`--bc-anchor-coef 1000`, `lr=1e-5`) keeps every vertex collision-free, but the strong anchor leaves the front nearly degenerate (energy vertex `R_energy=-174.5` vs BC `-156.6`). A weaker anchor (`100`) improves energy to `-148.4` (~5%) but drops success to `0.31`. Record this as a stability result, not a Pareto front.
+- **Decision before hypervolume:** either (a) train mult-head PPO from scratch at GPU scale (1024–2048 envs, multiple seeds) instead of finetuning the narrow BC basin, (b) use a KL trust region or BC residual policy with an annealed anchor, or (c) revise the target distribution/length so the slow energy policy is feasible. Do not derive ideal/nadir or hypervolume from the anchored CPU front.
+- **Validation:** `25 passed`; before/after table is in `README.md` §27.7, vertex table in §27.12, and the gate criteria in §6.
 
 ---
 

@@ -137,3 +137,47 @@ def test_multihead_ppo_runs_one_iteration(tmp_path) -> None:
     assert alg.storage.step == 0  # cleared after update
   finally:
     vec.close()
+
+
+def test_bc_anchor_freezes_actor_copy_and_updates(tmp_path) -> None:
+  """The optional BC anchor freezes a copy and survives a training update."""
+  from mjlab.envs import ManagerBasedRlEnv
+
+  env = ManagerBasedRlEnv(cfg=make_morl_env_cfg(2), device="cpu")
+  vec = MoVecEnvWrapper(env)
+  try:
+    cfg = make_morl_runner_cfg(
+      steps_per_env=4,
+      iterations=1,
+      num_learning_epochs=1,
+      num_mini_batches=1,
+      experiment_name="morl_anchor_test",
+    )
+    runner = make_morl_runner(
+      vec, cfg, tmp_path, "cpu", reward_weights=[1.0, 0.0, 0.0]
+    )
+    alg = runner.alg
+    assert alg.bc_actor is None and alg.bc_coef == 0.0
+
+    alg.set_bc_anchor(100.0)
+    assert alg.bc_coef == 100.0
+    assert alg.bc_actor is not None
+    assert all(not p.requires_grad for p in alg.bc_actor.parameters())
+    # The anchor must not share parameters with the trainable actor.
+    actor_ids = {id(p) for p in alg.actor.parameters()}
+    assert all(id(p) not in actor_ids for p in alg.bc_actor.parameters())
+
+    runner.learn(1)
+    assert set(alg.explained_variance) == {"success", "energy", "smooth"}
+
+    alg.set_bc_anchor(0.0)
+    assert alg.bc_actor is None and alg.bc_coef == 0.0
+
+    try:
+      alg.set_bc_anchor(-1.0)
+    except ValueError:
+      pass
+    else:
+      raise AssertionError("negative anchor coefficient should raise ValueError")
+  finally:
+    vec.close()

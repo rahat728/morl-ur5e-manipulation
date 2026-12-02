@@ -21,6 +21,8 @@ backward pass.
 
 from __future__ import annotations
 
+import copy
+
 import torch
 import torch.nn as nn
 
@@ -86,8 +88,32 @@ class MultiHeadPPO(PPO):
 
     self.use_pcgrad = bool(use_pcgrad)
     self.pcgrad_full = bool(pcgrad_full)
+    # Optional frozen-BC anchor. `set_bc_anchor` fills these after the runner
+    # has loaded the BC actor; coefficient 0 means no anchor.
+    self.bc_actor: nn.Module | None = None
+    self.bc_coef = 0.0
 
     self.explained_variance: dict[str, float] = {n: 0.0 for n in self.reward_component_names}
+
+  @torch.no_grad()
+  def set_bc_anchor(self, coef: float) -> None:
+    """Freeze a copy of the current actor as an action-mean anchor.
+
+    PPO finetuning from a behaviour-cloned actor can erase a narrow success
+    basin within tens of updates even at tiny learning rates. The anchor adds
+    ``coef * MSE(mean, bc_mean)`` to the actor loss, so trade-off learning is
+    possible without drifting the reach behaviour away.
+    """
+    if coef < 0.0:
+      raise ValueError(f"bc anchor coefficient must be >= 0, got {coef}")
+    self.bc_coef = float(coef)
+    if self.bc_coef == 0.0:
+      self.bc_actor = None
+      return
+    self.bc_actor = copy.deepcopy(self.actor)
+    self.bc_actor.eval()
+    for param in self.bc_actor.parameters():
+      param.requires_grad_(False)
 
   @torch.no_grad()
   def _apply_pcgrad(
@@ -255,6 +281,18 @@ class MultiHeadPPO(PPO):
       )
       entropy = self.actor.output_entropy[:original_batch_size]
 
+      bc_mse = torch.zeros((), device=self.device)
+      if self.bc_actor is not None:
+        with torch.no_grad():
+          self.bc_actor(
+            batch.observations,
+            masks=batch.masks,
+            hidden_state=batch.hidden_states[0],
+            stochastic_output=True,
+          )
+          bc_mean = self.bc_actor.output_distribution_params[0][:original_batch_size]
+        bc_mse = (distribution_params[0] - bc_mean).pow(2).mean()
+
       if self.desired_kl is not None and self.schedule == "adaptive":
         with torch.inference_mode():
           kl = self.actor.get_kl_divergence(batch.old_distribution_params, distribution_params)
@@ -334,7 +372,8 @@ class MultiHeadPPO(PPO):
           )
         for param, grad in zip(actor_params, self._apply_pcgrad(component_grads)):
           param.grad = grad
-        (self.value_loss_coef * value_loss - self.entropy_coef * entropy.mean()).backward()
+        (self.value_loss_coef * value_loss - self.entropy_coef * entropy.mean()
+         + self.bc_coef * bc_mse).backward()
       else:
         # Without PCGrad: one clipped surrogate on the weighted advantage.
         scaled_adv = kappa * weighted_adv
@@ -347,6 +386,7 @@ class MultiHeadPPO(PPO):
           surrogate_loss
           + self.value_loss_coef * value_loss
           - self.entropy_coef * entropy.mean()
+          + self.bc_coef * bc_mse
         )
         loss.backward()
 
