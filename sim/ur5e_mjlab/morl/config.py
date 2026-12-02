@@ -61,6 +61,9 @@ def make_morl_env_cfg(
   preference: bool = False,
   fixed_lambda: tuple[float, float, float] | None = None,
   fixed_target: bool = False,
+  action_rate_limit_rad_s: float | None = None,
+  success_mode: str = "final",
+  success_dwell_steps: int = 20,
 ):
   """Three-objective env with fixed rescaling and safety folded into success.
 
@@ -74,7 +77,13 @@ def make_morl_env_cfg(
   for evaluation or fixed-preference training. `fixed_target` pins the reach
   target across episodes (evaluation comparisons).
   """
-  cfg = make_ur5e_reaching_env_cfg(num_envs=num_envs, play=play)
+  cfg = make_ur5e_reaching_env_cfg(
+    num_envs=num_envs,
+    play=play,
+    action_rate_limit_rad_s=action_rate_limit_rad_s,
+    success_mode=success_mode,
+    success_dwell_steps=success_dwell_steps,
+  )
   cfg.scale_rewards_by_dt = False
 
   if fixed_target:

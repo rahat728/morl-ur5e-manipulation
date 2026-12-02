@@ -34,6 +34,20 @@ def main() -> None:
   ap.add_argument("--device", default="cpu")
   ap.add_argument("--seed", type=int, default=42)
   ap.add_argument("--fixed-target", action="store_true")
+  ap.add_argument(
+    "--action-rate-limit",
+    type=float,
+    default=None,
+    metavar="RAD_S",
+    help="Cap the applied joint-target speed in rad/s (None = unlimited).",
+  )
+  ap.add_argument(
+    "--success-mode",
+    choices=("ever", "final", "dwell"),
+    default="final",
+    help="Episode success criterion (default: final).",
+  )
+  ap.add_argument("--success-dwell-steps", type=int, default=20)
   args = ap.parse_args()
 
   cfg = make_env_cfg(
@@ -41,6 +55,9 @@ def main() -> None:
     args.num_envs,
     fixed_target=args.fixed_target,
     play=True,
+    action_rate_limit_rad_s=args.action_rate_limit,
+    success_mode=args.success_mode,
+    success_dwell_steps=args.success_dwell_steps,
   )
   env = ManagerBasedRlEnv(cfg=cfg, device=args.device)
   env.seed(args.seed)
@@ -70,7 +87,10 @@ def main() -> None:
   robot = env.scene["robot"]
   ee_ids = robot.find_sites(EE_SITE)[0]
   obs, _ = vec.reset()
-  successes = torch.zeros(env.num_envs, device=args.device)
+  last_success = torch.zeros(env.num_envs, device=args.device)
+  first_goal_step = torch.full(
+    (env.num_envs,), -1, dtype=torch.long, device=args.device
+  )
   min_error = torch.full((env.num_envs,), float("inf"), device=args.device)
   final_error = command.metrics["position_error"].detach().clone()
   speeds: list[torch.Tensor] = []
@@ -107,8 +127,12 @@ def main() -> None:
       terms = ur5e_mdp.get_reward_vector(env)
       term_sum += terms.detach().mean(dim=0)
 
-      successes = torch.maximum(
-        successes, command.metrics["episode_success"].detach()
+      last_success = command.metrics["episode_success"].detach().clone()
+      at_goal = command.metrics["at_goal"].detach() > 0
+      first_goal_step = torch.where(
+        (first_goal_step < 0) & at_goal,
+        torch.full_like(first_goal_step, step + 1),
+        first_goal_step,
       )
       final_error = command.metrics["position_error"].detach().clone()
       min_error = torch.minimum(min_error, final_error)
@@ -133,13 +157,23 @@ def main() -> None:
 
   print(f"Evaluated {steps_done} steps from {args.checkpoint}")
   print(f"  objective:                {args.objective}")
+  print(f"  action rate limit:        {args.action_rate_limit}")
   print(f"  mean step reward:         {reward_sum / steps_done:.6f}")
   print(f"  final position error:     {error.mean().item():.4f} m")
   print(f"  min position error:       {min_error.mean().item():.4f} m "
         f"(max {min_error.max().item():.4f} m)")
   print(f"  min/max error:            {error.min().item():.4f} / {error.max().item():.4f} m")
   print(f"  final success frac:       {(error < threshold).float().mean().item():.4f}")
-  print(f"  episode success:          {successes.mean().item():.4f}")
+  print(
+    f"  success ({args.success_mode:>5s}):       "
+    f"{last_success.mean().item():.4f}"
+  )
+  reached = first_goal_step >= 0
+  if bool(reached.any()):
+    ttg = first_goal_step[reached].float() * env.step_dt
+    print(f"  time to first goal:       {ttg.mean().item():.3f} s")
+  else:
+    print("  time to first goal:       n/a")
   print(f"  self-collision frac:      {collision_hits / max(collision_steps, 1):.4f}")
   print(f"  mean abs action:          {action_abs_sum / steps_done:.4f}")
   print(f"  mean abs joint vel:       {vel_abs_sum / steps_done:.4f} rad/s")

@@ -402,6 +402,19 @@ def main() -> None:
   ap.add_argument("--eval-lambdas", nargs="+", action="append", type=float, default=None)
   ap.add_argument("--no-eval", action="store_true")
   ap.add_argument("--random-target", action="store_true")
+  ap.add_argument(
+    "--action-rate-limit",
+    type=float,
+    default=None,
+    metavar="RAD_S",
+    help="Cap the applied joint-target speed in rad/s (None = unlimited).",
+  )
+  ap.add_argument(
+    "--success-mode",
+    choices=("ever", "final", "dwell"),
+    default="final",
+  )
+  ap.add_argument("--success-dwell-steps", type=int, default=20)
   args = ap.parse_args()
 
   lam = tuple(args.lam)
@@ -421,6 +434,9 @@ def main() -> None:
       preference=True,
       fixed_lambda=lam,
       fixed_target=fixed_target,
+      action_rate_limit_rad_s=args.action_rate_limit,
+      success_mode=args.success_mode,
+      success_dwell_steps=args.success_dwell_steps,
     ),
     device=args.device,
     render_mode="rgb_array",
@@ -448,6 +464,9 @@ def main() -> None:
         play=True,
         preference=True,
         fixed_target=fixed_target,
+        action_rate_limit_rad_s=args.action_rate_limit,
+        success_mode=args.success_mode,
+        success_dwell_steps=args.success_dwell_steps,
       ),
       device=args.device,
     )

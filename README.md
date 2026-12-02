@@ -22,8 +22,9 @@ This README records **what has been built so far, how it works, what was measure
 | Multi-head storage/PPO + fixed reward scales + training entry point | **Step 2 done** (7 tests pass) |
 | Preference command + λ conditioning + BC converter | **Step 3 done** (12 tests pass) |
 | Multi-head GCR-PPO with PCGrad + per-head TensorBoard logging | **Step 4 done** (16 tests pass) |
-| Fixed-λ evaluation + EE-speed logging + visual check (`evaluate_morl.py`, `visualize_morl.py`) | **Step 5 done** (19 tests pass; MP4/HTML report + live viewer) |
-| Hypervolume grid / baselines; safety (CMDP) | Next (steps 6–7) |
+| Fixed-λ evaluation + EE-speed logging + visual check (`evaluate_morl.py`, `visualize_morl.py`) | **Step 5 done** (MP4/HTML report + live viewer) |
+| Stricter success gate + joint-target rate limiter (pre-MORL fixes) | **Done** (24 tests pass; `0.6 rad/s` cap selected) |
+| Hypervolume grid / baselines; safety (CMDP) | Next (after the pre-training fixes) |
 | CMDP safety constraints | Deferred (Month 3) |
 | Vision / DP3 point-cloud policy | Deferred (after MORL baseline) |
 
@@ -124,7 +125,10 @@ Machines: laptop = real UR5e control (ROS 2 Jazzy / MoveIt); lab PC = training. 
   - The sampled local target is offset by `env_origins[env_ids]` before being stored as `target_pos`.
 - Timer is `60 s` (10× episode length), so resampling never happens mid-episode. This is the **static** reaching task; a target that moves *within* an episode is explicitly a later benchmark variant and is not implemented.
 - `difficulty="fixed"` uses `(0.4, 0.0, 0.3)` m for deterministic debugging and the original fixed-target experiments.
-- Publishes three metrics: `position_error = ||p_ee - p_target||`, `at_goal = (position_error < 0.05)`, and `episode_success = max over steps(at_goal)`. `episode_success` is reset to 0 on every command resample.
+- Publishes `position_error = ||p_ee - p_target||`, `at_goal = (position_error < 0.05)`, `at_goal_steps`, and `episode_success`. `episode_success` is reset on every command resample.
+- `success_mode="final"` is the default: `episode_success` is the **current** in-goal indicator, so the evaluator reads the terminal error on the last step before timeout. A high-speed fly-through that leaves the ball does not count.
+- `success_mode="ever"` preserves the old sticky `max over steps(at_goal)` behaviour for backward comparison.
+- `success_mode="dwell"` requires `success_dwell_steps` consecutive in-goal steps (default 20, i.e. 0.4 s at `dt=0.02 s`). This is the strictest "arrived and stayed" gate.
 - Debug visualisation draws a semi-transparent green sphere of radius `0.03 m` at the target (visible in the viewer).
 
 ### 3.3 Observations
@@ -307,7 +311,7 @@ Runner architecture and defaults (shared with IK/BC/eval/viewer):
 - PPO: `γ=0.99`, `λ=0.95`, `entropy_coef=0.001`, 5 learning epochs, 4 mini-batches, `lr=3e-4`;
 - logger: TensorBoard (`run_name="cpu"`, `experiment_name="ur5e_<objective>_only"`), `save_interval=50`, `upload_model=False`.
 
-CLI knobs added for the conservative sweep: `--learning-rate`, `--num-learning-epochs`, `--num-mini-batches`, `--init-std`, `--entropy-coef`, `--std-fine`, `--distance-weight`, `--self-collision-weight`. `--iterations` is the **target total** iteration count; with `--resume`, only `max(0, iterations - current_learning_iteration)` iterations are run. Resume loads the full runner (actor, critic, optimiser), not just weights.
+CLI knobs added for the conservative sweep: `--learning-rate`, `--num-learning-epochs`, `--num-mini-batches`, `--init-std`, `--entropy-coef`, `--std-fine`, `--distance-weight`, `--self-collision-weight`, `--success-mode`, `--success-dwell-steps`, `--action-rate-limit`. `--iterations` is the **target total** iteration count; with `--resume`, only `max(0, iterations - current_learning_iteration)` iterations are run. Resume loads the full runner (actor, critic, optimiser), not just weights.
 
 Result: **fine-tuning regressed**. Both the older v7 finetune (`lr=3e-4`, large initial std) and a conservative run (`lr=3e-5`, 1 epoch, 4 minibatches, `init_std=0.05`, `entropy_coef=0.0`) were worse than pure BC. Therefore the **BC checkpoint is the success-gate baseline**, not PPO.
 
@@ -317,7 +321,7 @@ Result: **fine-tuning regressed**. Both the older v7 finetune (`lr=3e-4`, large 
 
 - load only the actor, set `eval()`, disable observation corruption via `play=True`;
 - run deterministic actions for 150 steps;
-- report final `position_error`, `episode_success` (max over the episode), self-collision fraction, reward, and physical magnitudes.
+- report final `position_error`, `episode_success` under the selected `--success-mode`, self-collision fraction, reward, and physical magnitudes.
 
 `evaluate_objective.py` additionally reports mean absolute action, joint velocity, joint acceleration, `mean ||qddot||²`, and the per-term reward vector.
 
@@ -326,7 +330,7 @@ Protocol details:
 - checkpoint is loaded with `load_cfg={"actor": True}`, `strict=True`, `map_location=<device>`;
 - actions come from `actor(TensorDict({"actor": obs["actor"]}))`, i.e. the actor's deterministic mean (no sampling);
 - the loop breaks early if **any** env returns `done`, but with a 300-step timeout and 150 eval steps this normally does not trigger;
-- `episode_success` is the running max of `at_goal`, not just the final frame;
+- `episode_success` defaults to the final-frame criterion (`--success-mode final`), not the running max. Use `--success-mode ever` for the old sticky metric or `dwell` for a 20-step hold;
 - self-collision is recomputed explicitly with the same `5 N` threshold at every step, independent of whether a collision penalty was in the training reward;
 - the 5-seed BC sweep raw output is saved at `/tmp/opencode/eval_sweep.json`.
 
@@ -421,7 +425,7 @@ Protocol: random targets, 16 envs × 150 steps, seeds 42–46.
 | --- | --- |
 | Final `position_error` | **0.0125 m** |
 | Final success (`error < 0.05 m`) | **1.00** |
-| `episode_success` (any step) | **1.00** |
+| `episode_success` (final; old `ever` gave the same value) | **1.00** |
 | Self-collision fraction | **0.00** |
 
 Comparisons that motivated choosing BC:
@@ -616,6 +620,9 @@ Every important constant used in the experiments, with its source location.
 | Target box | `x[0.3,0.5]`, `y[-0.2,0.2]`, `z[0.2,0.4]` m | `mdp/commands.py` | Random-target workspace; 8 corners IK-checked. |
 | Fixed target | `(0.4, 0.0, 0.3)` m | `single_objective_setup.py` | Deterministic debugging / original fixed-target runs. |
 | `success_threshold` | `0.05 m` | `ReachingCommandCfg` | The literal success gate. |
+| `success_mode` | `final` (default) | `ReachingCommandCfg` | `ever` (old sticky), `final` (terminal frame), or `dwell` (20 consecutive steps). |
+| `success_dwell_steps` | `20` | `ReachingCommandCfg` | 0.4 s hold at 0.02 s per step for `dwell`. |
+| `max_joint_velocity_rad_s` | `None` (default); recommended `0.6` | `RateLimitedJointPositionActionCfg` | Caps applied joint-target motion at `v_max * step_dt`; `0.6` gives BC p95 EE speed `0.41 m/s`. |
 | `std` | `0.5` | `reaching_env_cfg.py` | Coarse success kernel width. |
 | `std_fine` | `0.1` | `single_objective_setup.py` | Fine success kernel width, gate override. |
 | `distance_weight` | `0.1` | `single_objective_setup.py` | Dense mid-field gradient term. |
@@ -878,12 +885,13 @@ What happens on each `env.reset()` / `env.step(action)`:
    - `joint_pos_rel`, `joint_vel_rel`, `target_pos_b`, `ee_to_target_b`, `last_action`.
    - Actor group gets uniform noise during training; critic group never does.
 3. **Action application**
-   - `JointPositionActionCfg` converts the 6-dim action into a joint position target around `default_joint_pos`.
+   - `RateLimitedJointPositionActionCfg` converts the 6-dim action into a joint position target around `default_joint_pos`, then optionally clamps how far that applied target may move this step: `max_delta = max_joint_velocity_rad_s * step_dt`.
+   - The raw policy action is preserved for the `actions` observation; only the applied target is rate-limited.
    - The physics advances 4 substeps of `0.005 s` per `0.02 s` policy step.
 4. **Command metrics**
    - `position_error = ||target_pos - site_pos_w||`.
    - `at_goal = error < 0.05`.
-   - `episode_success = max(previous, at_goal)` so it is sticky for the episode.
+   - `episode_success` follows `success_mode`: `ever` (sticky), `final` (default; terminal frame), or `dwell` (20 consecutive in-goal steps).
 5. **Reward computation**
    - `RewardManager.compute(dt)` evaluates active terms, applies weight and optional `dt` scaling, sums into `reward_buf`, and writes the unscaled rate into `_step_reward`.
    - Gate configs set `scale_rewards_by_dt=False`, so `reward_buf` equals the raw weighted term.
@@ -1196,7 +1204,23 @@ Per-head normalisation means λ weights normalised advantages, not raw returns. 
 | BC success actor (24-D) | `0.0080 / 0.0147 m` | `1.00` | `4.94 m/s` | `1.03 m/s` |
 | Converted BC actor, λ=(1,0,0) (27-D) | `0.0103 / 0.0272 m` | `1.00` | `5.02 m/s` | `1.00 m/s` |
 
-Both pass the `0.05 m` success gate, but p95 EE speed is ~2.3× the cited `0.43 m/s` rig bound and the max is ~11×. The max is the initial reach transient; the p95 is still above the bound. The rate limiter is **not applied yet**: it changes action feasibility, so it needs its own before/after success-gate table rather than being slipped into the training env. `evaluate_objective.py` and `evaluate_morl.py` now report max/p95 so that comparison is one command.
+Both pass the `0.05 m` success gate, but p95 EE speed is ~2.3× the cited `0.43 m/s` rig bound and the max is ~11×. The max is the initial reach transient; the p95 is still above the bound.
+
+**Implemented 2026-12-02.** `RateLimitedJointPositionActionCfg` (in `mdp/actions.py`) clamps the applied joint target by `max_joint_velocity_rad_s * step_dt` while leaving the raw policy action unchanged for the `actions` observation. It is available through `--action-rate-limit RAD_S` in the training, demo, evaluation, and viewer scripts. The default remains `None` so old checkpoints keep their original dynamics; new training should use the selected cap.
+
+Measured BC eval-only table (same checkpoint, 299 recorded steps, 8 envs, random targets, `--success-mode final`):
+
+| Joint cap (rad/s) | Final error | Final success | Dwell-20 success | Time to first goal | EE speed max | EE speed p95 | Self-collision |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| unlimited | `0.0087 m` | `1.00` | `1.00` | `0.59 s` | `4.94 m/s` | `1.03 m/s` | `0.00` |
+| `3.0` | `0.0087 m` | `1.00` | — | `0.92 s` | `1.49 m/s` | `1.16 m/s` | `0.00` |
+| `1.5` | `0.0087 m` | `1.00` | — | `1.41 s` | `0.91 m/s` | `0.79 m/s` | `0.00` |
+| `1.0` | `0.0087 m` | `1.00` | — | `1.93 s` | `0.71 m/s` | `0.59 m/s` | `0.00` |
+| `0.75` | `0.0087 m` | `1.00` | — | `2.48 s` | `0.60 m/s` | `0.47 m/s` | `0.00` |
+| **`0.6`** | **`0.0087 m`** | **`1.00`** | **`1.00`** | **`3.04 s`** | **`0.54 m/s`** | **`0.41 m/s`** | **`0.00`** |
+| `0.5` | `0.0087 m` | `1.00` | `1.00` | `3.61 s` | `0.48 m/s` | `0.35 m/s` | `0.00` |
+
+`0.6 rad/s` is the loosest tested cap whose p95 EE speed (`0.41 m/s`) is under the `0.43 m/s` rig bound. It still passes final and dwell-20 success with ~3 s of the 6 s episode left, so it is the recommended training cap. The unfiltered `0.0087 m` final error in every row is expected: the BC policy reaches early and holds, so the cap changes the transient, not the settled pose. Re-generate IK demos and BC with the chosen cap before comparing a retrained policy.
 
 ### 27.8 Baselines and hypervolume
 
@@ -1261,7 +1285,7 @@ Implemented in `MultiHeadPPO.compute_returns` (per head, `1 - Var(R_c - V_c) / V
 5. **Done (2026-12-02):** fixed-preference MORL evaluation.
    - `evaluate_morl.py` pins λ via `PreferenceCommand.set_fixed_lambda`, loads a 27-D actor, and runs full 300-step episodes. It reports per λ: success rate, min position error (mean/max), objective returns, EE speed max/p95, and self-collision fraction; `--json-out` writes the rows for the later hypervolume grid.
    - Default λ set is the three vertices plus uniform; `--lambda` can be repeated for any grid.
-   - Both evaluators now latch the **minimum** position error over the episode, because the final metric is read after the timeout reset assigns a new target. The success gate is the latched `episode_success` plus `min_error < 0.05 m`.
+   - Both evaluators latch the **minimum** position error as a diagnostic and drop the post-reset transition so `position_error`/`episode_success` describe the real end of the episode. Episode success follows `--success-mode` (default `final`); minimum error remains a separate best-case diagnostic, not the gate.
    - `make_morl_env_cfg(fixed_target=True)` pins the target for comparable λ rows; `tests/test_evaluate_morl.py` smoke-tests the evaluator fields and the timeout-reset exclusion.
    - Measured BC at λ=(1,0,0): success `1.00`, min error `0.0103 m` (max `0.0272 m`), EE speed p95 `1.00 m/s` — the speed result is recorded in §27.7.
    - **Visual check (2026-12-02):** `visualize_morl.py` renders a 50 fps MP4, contact sheet, error/speed/return curves, EE-trajectory projections, and an HTML report. `view_morl_policy.py` is the live Viser viewer with λ preset buttons and a sensitivity note.
@@ -1271,6 +1295,18 @@ Implemented in `MultiHeadPPO.compute_returns` (per head, `1 - Var(R_c - V_c) / V
    ```bash
    PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run --with mjlab --with pytest python -m pytest tests/test_morl_gae.py tests/test_morl_ppo.py tests/test_morl_preferences.py tests/test_morl_pcgrad.py tests/test_evaluate_morl.py -q
    # 19 passed
+   ```
+
+6. **Done (2026-12-02):** stricter success gate + joint-target rate limiter.
+   - `ReachingCommandCfg.success_mode` defaults to `final`; `ever` preserves the old sticky metric and `dwell` requires 20 consecutive in-goal steps. `at_goal_steps` is logged as a metric.
+   - `RateLimitedJointPositionActionCfg` caps the applied joint-target delta at `v_max * step_dt` while preserving the raw action for the `actions` observation.
+   - Both are wired through `make_env_cfg`, `make_morl_env_cfg`, training, demo generation, evaluation, visualization, and viewers via `--success-mode` / `--action-rate-limit`.
+   - BC eval-only sweep (above) selects `0.6 rad/s`: final and dwell-20 success stay `1.00`, p95 EE speed drops from `1.03` to `0.41 m/s`, and time to first goal is `3.04 s` of the 6 s episode. The cap is not yet the default, so old checkpoints keep their original dynamics; new demos/BC/RL should pass `--action-rate-limit 0.6`.
+   - Tests cover non-sticky final success, old sticky `ever`, dwell counting, and both the cap and the preserved raw action.
+
+   ```bash
+   PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run --with mjlab --with pytest python -m pytest tests/ -q
+   # 24 passed
    ```
 
 Before step 2, the reward-shape checks are confirmed: installed `process_env_step` receives `extras`, and the runner/logger reward path can remain scalar.

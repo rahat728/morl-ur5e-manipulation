@@ -85,6 +85,20 @@ def main() -> None:
     action="store_true",
     help="Treat every head as a task head in PCGrad (no penalty priority).",
   )
+  ap.add_argument(
+    "--action-rate-limit",
+    type=float,
+    default=None,
+    metavar="RAD_S",
+    help="Cap the applied joint-target speed in rad/s (None = unlimited).",
+  )
+  ap.add_argument(
+    "--success-mode",
+    choices=("ever", "final", "dwell"),
+    default="final",
+    help="Episode success criterion: ever/ final/ dwell (default: final).",
+  )
+  ap.add_argument("--success-dwell-steps", type=int, default=20)
   ap.add_argument("--iterations", type=int, default=100)
   ap.add_argument("--num-envs", type=int, default=8)
   ap.add_argument("--steps-per-env", type=int, default=24)
@@ -133,6 +147,9 @@ def main() -> None:
       args.num_envs,
       preference=use_preferences,
       fixed_lambda=fixed_lambda,
+      action_rate_limit_rad_s=args.action_rate_limit,
+      success_mode=args.success_mode,
+      success_dwell_steps=args.success_dwell_steps,
     ),
     device=args.device,
   )
@@ -187,6 +204,8 @@ def main() -> None:
   print(f"Preference mode: {args.preference_mode}")
   print(f"PCGrad:          {args.pcgrad} (full={args.pcgrad_full})")
   print(f"Fixed lambda:    {weights.tolist()}")
+  print(f"Action cap:      {args.action_rate_limit} rad/s")
+  print(f"Success mode:    {args.success_mode} (dwell={args.success_dwell_steps})")
   print(f"Log dir:         {log_dir}")
   print(f"Device:          {args.device}  envs: {args.num_envs}")
 

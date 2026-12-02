@@ -32,6 +32,20 @@ def main() -> None:
   ap.add_argument("--device", default="cpu")
   ap.add_argument("--seed", type=int, default=42)
   ap.add_argument("--fixed-target", action="store_true")
+  ap.add_argument(
+    "--action-rate-limit",
+    type=float,
+    default=None,
+    metavar="RAD_S",
+    help="Cap the applied joint-target speed in rad/s (None = unlimited).",
+  )
+  ap.add_argument(
+    "--success-mode",
+    choices=("ever", "final", "dwell"),
+    default="final",
+    help="Episode success criterion (default: final).",
+  )
+  ap.add_argument("--success-dwell-steps", type=int, default=20)
   args = ap.parse_args()
 
   cfg = make_env_cfg(
@@ -39,6 +53,9 @@ def main() -> None:
     args.num_envs,
     fixed_target=args.fixed_target,
     play=True,
+    action_rate_limit_rad_s=args.action_rate_limit,
+    success_mode=args.success_mode,
+    success_dwell_steps=args.success_dwell_steps,
   )
   env = ManagerBasedRlEnv(cfg=cfg, device=args.device)
   env.seed(args.seed)
@@ -66,9 +83,11 @@ def main() -> None:
 
   command = env.command_manager.get_term(COMMAND_NAME)
   obs, _ = vec.reset()
-  successes = torch.zeros(env.num_envs, device=args.device)
+  last_success = torch.zeros(env.num_envs, device=args.device)
+  last_error = command.metrics["position_error"].detach().clone()
   collision_steps = 0
   collision_hits = 0
+  steps_done = 0
 
   with torch.no_grad():
     for step in range(args.steps):
@@ -77,23 +96,26 @@ def main() -> None:
       )
       actions = actor(td)
       obs, _, dones, _ = vec.step(actions)
-      successes = torch.maximum(
-        successes, command.metrics["episode_success"].detach()
-      )
+      if bool(torch.any(dones)):
+        break
+      last_success = command.metrics["episode_success"].detach().clone()
+      last_error = command.metrics["position_error"].detach().clone()
       collisions = ur5e_mdp.r_self_collision(env, SELF_COLLISION_SENSOR, 5.0)
       collision_hits += int((collisions > 0).sum().item())
       collision_steps += env.num_envs
-      if bool(torch.any(dones)):
-        break
+      steps_done += 1
 
-  error = command.metrics["position_error"].detach()
+  error = last_error
   threshold = command.cfg.success_threshold
   final_success = (error < threshold).float().mean()
-  print(f"Evaluated {step + 1} steps from {args.checkpoint}")
+  print(f"Evaluated {steps_done} steps from {args.checkpoint}")
+  print(f"  action rate limit:    {args.action_rate_limit}")
   print(f"  final position error: {error.mean().item():.4f} m")
   print(f"  min/max error:        {error.min().item():.4f} / {error.max().item():.4f} m")
   print(f"  final success frac:   {final_success.item():.4f}  (< {threshold:.3f} m)")
-  print(f"  episode success:      {successes.mean().item():.4f}  (reached at any step)")
+  print(
+    f"  success ({args.success_mode}):  {last_success.mean().item():.4f}"
+  )
   print(f"  self-collision frac:  {collision_hits / max(collision_steps, 1):.4f}")
   env.close()
 

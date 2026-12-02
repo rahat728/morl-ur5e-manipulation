@@ -52,6 +52,11 @@ def main() -> None:
   ap.add_argument("--port", type=int, default=8080)
   ap.add_argument("--random-target", action="store_true",
                   help="Resample a new target each episode instead of one fixed target.")
+  ap.add_argument("--action-rate-limit", type=float, default=None, metavar="RAD_S",
+                  help="Cap the applied joint-target speed in rad/s (None = unlimited).")
+  ap.add_argument("--success-mode", choices=("ever", "final", "dwell"),
+                  default="final")
+  ap.add_argument("--success-dwell-steps", type=int, default=20)
   args = ap.parse_args()
 
   ckpt_dir = args.checkpoint_dir.resolve()
@@ -60,7 +65,13 @@ def main() -> None:
 
   # Same config as the validated success-only gate, but one env and no
   # observation noise for a clean, repeatable visual.
-  cfg = make_ur5e_reaching_env_cfg(num_envs=1, play=True)
+  cfg = make_ur5e_reaching_env_cfg(
+    num_envs=1,
+    play=True,
+    action_rate_limit_rad_s=args.action_rate_limit,
+    success_mode=args.success_mode,
+    success_dwell_steps=args.success_dwell_steps,
+  )
   cfg.scale_rewards_by_dt = False
   cfg.rewards = {"success": cfg.rewards["success"]}
   cfg.rewards["success"].params["std_fine"] = 0.1

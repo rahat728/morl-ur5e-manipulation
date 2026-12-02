@@ -5,6 +5,15 @@
 **Method:** DP3 point-cloud encoder → multi-head MO critic (GCR-PPO-style asymmetric PCGrad) → preference-conditioned diffusion policy → UR5, safety as CMDP constraint.
 **Strategy:** Keep the **parallel sim + real** tracks, compressed by reusing existing code, cutting ablations to 2, cutting baselines to 3, and writing continuously.
 
+## Status snapshot (2026-12-02)
+
+The pre-MORL success gate is tightened and the action-rate limiter is implemented before GPU training, so every later Pareto point is measured on the same feasible dynamics.
+
+- **Success:** `success_mode="final"` is the default (`position_error < 0.05 m` at the terminal step before timeout). `ever` keeps the old sticky metric for comparison; `dwell` requires 20 consecutive in-goal steps (0.4 s). A fly-through no longer counts as success.
+- **Action limit:** `--action-rate-limit RAD_S` clamps the applied joint-target delta at `v_max * step_dt` while leaving the raw action in the observation. Default is `None` for old checkpoints.
+- **Selected cap:** `0.6 rad/s`. On the 24-D BC checkpoint it keeps final and dwell-20 success at `1.00`, lowers EE p95 speed from `1.03` to `0.41 m/s` (under the `0.43 m/s` rig bound), and reaches the first goal at `3.04 s` of the 6 s episode. `0.5 rad/s` is the conservative alternative (`0.35 m/s` p95, `3.61 s`).
+- **Validation:** `24 passed`; before/after table is in `README.md` §27.7 and the gate criteria in §6. Old checkpoints are not re-trained under the cap yet; regenerate IK demos + BC with `--action-rate-limit 0.6` before the baseline comparison.
+
 ---
 
 ## Part A — Paper-to-Plan Validation
@@ -46,8 +55,8 @@ The compressed plan keeps only decisions with a paper-grounded basis (see `12-mo
 
 | Week | Simulation track | Real track | Deliverable / validation |
 |------|------------------|-----------|--------------------------|
-| 1 | Define MOMDP: 3-4 objectives (success, energy, smoothness/jerk), vector rewards (01), preference space Ω, CMDP safety constraints with paper values (`d≥D_safe` 14; <0.43 m/s, workspace 07). | Mirror task spec + safety limits on real rig. | MOMDP formulation. **Check:** objective definitions match how each paper computes its metric |
-| 2 | Implement reward functions; validate each learnable by single-objective PPO; add dynamic variants (moving obstacle, moving target). | Record real trajectories for the same tasks. | Verified rewards + dynamic benchmark tasks |
+| 1 | Define MOMDP: 3-4 objectives (success, energy, smoothness/jerk), vector rewards (01), preference space Ω, CMDP safety constraints with paper values (`d≥D_safe` 14; <0.43 m/s, workspace 07). Use the terminal-frame success gate and the `0.6 rad/s` joint-target cap from the pre-MORL status snapshot. | Mirror task spec + safety limits on real rig. | MOMDP formulation. **Check:** objective definitions match how each paper computes its metric |
+| 2 | Implement reward functions; validate each learnable by single-objective PPO; add dynamic variants (moving obstacle, moving target). Recompute objective correlations under the limiter before fixing the objective vector. | Record real trajectories for the same tasks. | Verified rewards + dynamic benchmark tasks |
 | 3 | Multi-head critic (per-objective value heads) + component-wise GAE + ratio-preserving advantage normalization (08). | Weekly regression: run latest sim policy on real static scenes. | Multi-head critic script; real eval loop. **Check:** multi-head critic loss converges per objective |
 | 4 | Asymmetric PCGrad (task > regulariser priority, 08); compare vs scalarized-PPO on static benchmark. | Real metric dashboard (drift detection). | **M2: MO benchmark ready + MO critic integrated.** **Check:** MO-critic ≥ scalarized PPO on hypervolume (target ~4.55% class gain, 08) |
 

@@ -33,12 +33,21 @@ def make_env_cfg(
   distance_weight: float = 0.1,
   self_collision_weight: float = 0.5,
   play: bool = False,
+  action_rate_limit_rad_s: float | None = None,
+  success_mode: str = "final",
+  success_dwell_steps: int = 20,
 ):
   """Build the env cfg used by every single-objective gate run."""
   if objective not in OBJECTIVES:
     raise ValueError(f"objective must be one of {OBJECTIVES}, got {objective!r}")
 
-  cfg = make_ur5e_reaching_env_cfg(num_envs=num_envs, play=play)
+  cfg = make_ur5e_reaching_env_cfg(
+    num_envs=num_envs,
+    play=play,
+    action_rate_limit_rad_s=action_rate_limit_rad_s,
+    success_mode=success_mode,
+    success_dwell_steps=success_dwell_steps,
+  )
   # Raw reward signals (no dt scaling) make the learnability check easier to read.
   cfg.scale_rewards_by_dt = False
 

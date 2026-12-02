@@ -45,6 +45,20 @@ def main() -> None:
   ap.add_argument("--distance-weight", type=float, default=0.1)
   ap.add_argument("--self-collision-weight", type=float, default=0.5)
   ap.add_argument(
+    "--action-rate-limit",
+    type=float,
+    default=None,
+    metavar="RAD_S",
+    help="Cap the applied joint-target speed in rad/s (None = unlimited).",
+  )
+  ap.add_argument(
+    "--success-mode",
+    choices=("ever", "final", "dwell"),
+    default="final",
+    help="Episode success criterion: ever/ final/ dwell (default: final).",
+  )
+  ap.add_argument("--success-dwell-steps", type=int, default=20)
+  ap.add_argument(
     "--fixed-target",
     action="store_true",
     help="Train on one fixed target at (0.4, 0.0, 0.3) before randomizing.",
@@ -59,6 +73,9 @@ def main() -> None:
     std_fine=args.std_fine,
     distance_weight=args.distance_weight,
     self_collision_weight=args.self_collision_weight,
+    action_rate_limit_rad_s=args.action_rate_limit,
+    success_mode=args.success_mode,
+    success_dwell_steps=args.success_dwell_steps,
   )
 
   env = ManagerBasedRlEnv(cfg=cfg, device=args.device)

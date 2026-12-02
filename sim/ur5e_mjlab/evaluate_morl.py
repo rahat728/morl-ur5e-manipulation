@@ -69,11 +69,14 @@ def _evaluate(
 
   returns = torch.zeros(len(env.reward_manager.active_terms), device=device)
   speeds: list[torch.Tensor] = []
-  successes = torch.zeros(env.num_envs, device=device)
+  last_success = torch.zeros(env.num_envs, device=device)
+  first_goal_step = torch.full(
+    (env.num_envs,), -1, dtype=torch.long, device=device
+  )
   last_error = command.metrics["position_error"].detach().clone()
   min_error = torch.full((env.num_envs,), float("inf"), device=device)
   collisions = 0
-  for _ in range(steps):
+  for step in range(steps):
     td = TensorDict(
       {"actor": obs["actor"]}, batch_size=[env.num_envs], device=device
     )
@@ -91,8 +94,12 @@ def _evaluate(
       robot.data.site_lin_vel_w[:, ee_ids].squeeze(1), dim=-1
     )
     speeds.append(ee_speed.detach())
-    successes = torch.maximum(
-      successes, command.metrics["episode_success"].detach()
+    last_success = command.metrics["episode_success"].detach().clone()
+    at_goal = command.metrics["at_goal"].detach() > 0
+    first_goal_step = torch.where(
+      (first_goal_step < 0) & at_goal,
+      torch.full_like(first_goal_step, step + 1),
+      first_goal_step,
     )
     last_error = command.metrics["position_error"].detach().clone()
     min_error = torch.minimum(min_error, last_error)
@@ -105,10 +112,23 @@ def _evaluate(
   all_speeds = torch.cat([s.flatten() for s in speeds])
   names = list(env.reward_manager.active_terms)
 
+  reached = first_goal_step >= 0
+  time_to_goal = (
+    float((first_goal_step[reached].float() * env.step_dt).mean().item())
+    if bool(reached.any())
+    else None
+  )
   row = {
     "lambda": [float(x) for x in lam],
     "steps": steps_done,
-    "success_rate": float(successes.mean().item()),
+    "success_mode": command.cfg.success_mode,
+    "action_rate_limit_rad_s": getattr(
+      env.action_manager.get_term("joint_pos").cfg,
+      "max_joint_velocity_rad_s",
+      None,
+    ),
+    "success_rate": float(last_success.mean().item()),
+    "time_to_goal_mean_s": time_to_goal,
     "min_error_mean": float(min_error.mean().item()),
     "min_error_max": float(min_error.max().item()),
     "final_error_mean": float(last_error.mean().item()),
@@ -140,6 +160,20 @@ def main() -> None:
   ap.add_argument("--device", default="cpu")
   ap.add_argument("--seed", type=int, default=42)
   ap.add_argument("--fixed-target", action="store_true")
+  ap.add_argument(
+    "--action-rate-limit",
+    type=float,
+    default=None,
+    metavar="RAD_S",
+    help="Cap the applied joint-target speed in rad/s (None = unlimited).",
+  )
+  ap.add_argument(
+    "--success-mode",
+    choices=("ever", "final", "dwell"),
+    default="final",
+    help="Episode success criterion (default: final).",
+  )
+  ap.add_argument("--success-dwell-steps", type=int, default=20)
   ap.add_argument("--json-out", type=Path, default=None)
   args = ap.parse_args()
 
@@ -151,6 +185,9 @@ def main() -> None:
       play=True,
       preference=True,
       fixed_target=args.fixed_target,
+      action_rate_limit_rad_s=args.action_rate_limit,
+      success_mode=args.success_mode,
+      success_dwell_steps=args.success_dwell_steps,
     ),
     device=args.device,
   )

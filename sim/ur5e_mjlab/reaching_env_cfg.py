@@ -20,7 +20,6 @@ from __future__ import annotations
 
 from mjlab.envs import ManagerBasedRlEnvCfg
 from mjlab.envs import mdp as base_mdp
-from mjlab.envs.mdp.actions import JointPositionActionCfg
 from mjlab.managers.action_manager import ActionTermCfg
 from mjlab.managers.command_manager import CommandTermCfg
 from mjlab.managers.event_manager import EventTermCfg
@@ -54,7 +53,12 @@ EPISODE_LENGTH_S = 6.0
 
 
 def make_ur5e_reaching_env_cfg(
-  num_envs: int = 1, play: bool = False
+  num_envs: int = 1,
+  play: bool = False,
+  *,
+  action_rate_limit_rad_s: float | None = None,
+  success_mode: str = "final",
+  success_dwell_steps: int = 20,
 ) -> ManagerBasedRlEnvCfg:
   actor_terms = {
     "joint_pos": ObservationTermCfg(
@@ -84,11 +88,12 @@ def make_ur5e_reaching_env_cfg(
   }
 
   actions: dict[str, ActionTermCfg] = {
-    "joint_pos": JointPositionActionCfg(
+    "joint_pos": ur5e_mdp.RateLimitedJointPositionActionCfg(
       entity_name="robot",
       actuator_names=(".*",),
       scale=ACTION_SCALE,
       use_default_offset=True,
+      max_joint_velocity_rad_s=action_rate_limit_rad_s,
     )
   }
 
@@ -100,6 +105,8 @@ def make_ur5e_reaching_env_cfg(
       debug_vis=True,
       difficulty="random_per_episode",
       ee_site_name=EE_SITE,
+      success_mode=success_mode,
+      success_dwell_steps=success_dwell_steps,
     )
   }
 

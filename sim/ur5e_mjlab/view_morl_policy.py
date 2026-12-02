@@ -63,6 +63,11 @@ def main() -> None:
   ap.add_argument("--device", default="cpu")
   ap.add_argument("--random-target", action="store_true",
                   help="Resample the target each episode instead of one fixed target.")
+  ap.add_argument("--action-rate-limit", type=float, default=None, metavar="RAD_S",
+                  help="Cap the applied joint-target speed in rad/s (None = unlimited).")
+  ap.add_argument("--success-mode", choices=("ever", "final", "dwell"),
+                  default="final")
+  ap.add_argument("--success-dwell-steps", type=int, default=20)
   args = ap.parse_args()
 
   ckpt = args.checkpoint.resolve()
@@ -76,6 +81,9 @@ def main() -> None:
         preference=True,
         fixed_lambda=tuple(args.lam),
         fixed_target=not args.random_target,
+        action_rate_limit_rad_s=args.action_rate_limit,
+        success_mode=args.success_mode,
+        success_dwell_steps=args.success_dwell_steps,
       ),
       device=args.device,
       render_mode=None,

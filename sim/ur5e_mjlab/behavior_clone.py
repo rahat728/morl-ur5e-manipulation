@@ -47,8 +47,8 @@ def evaluate(
   """Deterministic rollout of the cloned actor (no observation noise)."""
   command = env.command_manager.get_term(COMMAND_NAME)
   obs, _ = vec.reset()
-  final_errors = torch.zeros(env.num_envs, device=device)
-  successes = torch.zeros(env.num_envs, device=device)
+  final_errors = command.metrics["position_error"].detach().clone()
+  last_success = torch.zeros(env.num_envs, device=device)
   collision_hits = 0.0
   collision_steps = 0
 
@@ -58,18 +58,18 @@ def evaluate(
     td = TensorDict({"actor": obs["actor"]}, batch_size=[env.num_envs], device=device)
     actions = actor(td)
     obs, _, dones, _ = vec.step(actions)
+    if bool(torch.any(dones)):
+      break
     final_errors = command.metrics["position_error"].detach().clone()
-    successes = torch.maximum(successes, command.metrics["episode_success"].detach())
+    last_success = command.metrics["episode_success"].detach().clone()
     collisions = ur5e_mdp.r_self_collision(env, SELF_COLLISION_SENSOR, 5.0)
     collision_hits += float((collisions > 0).sum().item())
     collision_steps += env.num_envs
-    if bool(torch.any(dones)):
-      break
 
   actor.train()
   return {
     "final_position_error_m": float(final_errors.mean().item()),
-    "episode_success_frac": float(successes.mean().item()),
+    "episode_success_frac": float(last_success.mean().item()),
     "self_collision_frac": collision_hits / max(collision_steps, 1),
   }
 
@@ -91,6 +91,20 @@ def main() -> None:
     help="Exploration std written into the cloned checkpoint for PPO fine-tuning.",
   )
   ap.add_argument("--eval-steps", type=int, default=150)
+  ap.add_argument(
+    "--action-rate-limit",
+    type=float,
+    default=None,
+    metavar="RAD_S",
+    help="Cap the applied joint-target speed in rad/s (None = unlimited).",
+  )
+  ap.add_argument(
+    "--success-mode",
+    choices=("ever", "final", "dwell"),
+    default="final",
+    help="Episode success criterion (default: final).",
+  )
+  ap.add_argument("--success-dwell-steps", type=int, default=20)
   args = ap.parse_args()
 
   demos = torch.load(args.demos, map_location="cpu", weights_only=False)
@@ -115,6 +129,9 @@ def main() -> None:
     num_envs=4,
     fixed_target=fixed_target,
     play=True,
+    action_rate_limit_rad_s=args.action_rate_limit,
+    success_mode=args.success_mode,
+    success_dwell_steps=args.success_dwell_steps,
   )
   env = ManagerBasedRlEnv(cfg=cfg, device=args.device)
   env.seed(args.seed)

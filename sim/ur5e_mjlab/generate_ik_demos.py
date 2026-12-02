@@ -148,12 +148,29 @@ def main() -> None:
   ap.add_argument("--posture-gain", type=float, default=0.02)
   ap.add_argument("--ik-max-step", type=float, default=0.2)
   ap.add_argument("--force-threshold", type=float, default=5.0)
+  ap.add_argument(
+    "--action-rate-limit",
+    type=float,
+    default=None,
+    metavar="RAD_S",
+    help="Cap the applied joint-target speed in rad/s (None = unlimited).",
+  )
+  ap.add_argument(
+    "--success-mode",
+    choices=("ever", "final", "dwell"),
+    default="final",
+    help="Episode success criterion recorded in the demo metadata.",
+  )
+  ap.add_argument("--success-dwell-steps", type=int, default=20)
   args = ap.parse_args()
 
   cfg = make_env_cfg(
     "success",
     args.num_envs,
     fixed_target=args.fixed_target,
+    action_rate_limit_rad_s=args.action_rate_limit,
+    success_mode=args.success_mode,
+    success_dwell_steps=args.success_dwell_steps,
   )
   env = ManagerBasedRlEnv(cfg=cfg, device=args.device)
   env.seed(args.seed)
@@ -253,6 +270,9 @@ def main() -> None:
     "ik_error": torch.cat(ik_error_chunks, dim=0),
     "meta": {
       "action_scale": ACTION_SCALE,
+      "action_rate_limit_rad_s": args.action_rate_limit,
+      "success_mode": args.success_mode,
+      "success_dwell_steps": args.success_dwell_steps,
       "fixed_target": args.fixed_target,
       "num_envs": args.num_envs,
       "steps_per_episode": args.steps_per_episode,

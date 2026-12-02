@@ -40,11 +40,23 @@ class ReachingCommand(CommandTerm):
         f"'{cfg.robot_entity_name}', matched {len(self._ee_site_ids)}."
       )
 
+    if self.cfg.success_dwell_steps < 1:
+      raise ValueError(
+        "success_dwell_steps must be >= 1, got "
+        f"{self.cfg.success_dwell_steps}"
+      )
+
     self.target_pos = torch.zeros(self.num_envs, 3, device=self.device)
     self.episode_success = torch.zeros(self.num_envs, device=self.device)
+    self.at_goal_steps = torch.zeros(
+      self.num_envs, dtype=torch.long, device=self.device
+    )
 
     self.metrics["position_error"] = torch.zeros(self.num_envs, device=self.device)
     self.metrics["at_goal"] = torch.zeros(self.num_envs, device=self.device)
+    self.metrics["at_goal_steps"] = torch.zeros(
+      self.num_envs, device=self.device
+    )
     self.metrics["episode_success"] = torch.zeros(self.num_envs, device=self.device)
 
   @property
@@ -57,18 +69,38 @@ class ReachingCommand(CommandTerm):
   def _update_metrics(self) -> None:
     position_error = torch.norm(self.target_pos - self._ee_pos_w(), dim=-1)
     at_goal = (position_error < self.cfg.success_threshold).float()
-    self.episode_success = torch.maximum(self.episode_success, at_goal)
+
+    if self.cfg.success_mode == "ever":
+      self.episode_success = torch.maximum(self.episode_success, at_goal)
+    elif self.cfg.success_mode == "final":
+      # The evaluator reads this on the last step before the timeout, so this
+      # is the terminal error criterion. It is intentionally not sticky: a
+      # high-speed fly-through that leaves the ball must not count.
+      self.episode_success = at_goal
+    else:
+      assert self.cfg.success_mode == "dwell"
+      self.at_goal_steps = torch.where(
+        at_goal > 0,
+        self.at_goal_steps + 1,
+        torch.zeros_like(self.at_goal_steps),
+      )
+      dwelled = (self.at_goal_steps >= self.cfg.success_dwell_steps).float()
+      self.episode_success = torch.maximum(self.episode_success, dwelled)
 
     self.metrics["position_error"] = position_error
     self.metrics["at_goal"] = at_goal
+    self.metrics["at_goal_steps"] = self.at_goal_steps.float()
     self.metrics["episode_success"] = self.episode_success
 
   def compute_success(self) -> torch.Tensor:
+    """Current-step goal indicator (not the episode-level success metric)."""
     return self.metrics["position_error"] < self.cfg.success_threshold
 
   def _resample_command(self, env_ids: torch.Tensor) -> None:
     n = len(env_ids)
     self.episode_success[env_ids] = 0.0
+    self.at_goal_steps[env_ids] = 0
+    self.metrics["at_goal_steps"][env_ids] = 0
 
     if self.cfg.difficulty == "fixed":
       target = torch.tensor(
@@ -106,6 +138,17 @@ class ReachingCommandCfg(CommandTermCfg):
   robot_entity_name: str = "robot"
   ee_site_name: str = "attachment_site"
   success_threshold: float = 0.05
+  success_mode: Literal["ever", "final", "dwell"] = "final"
+  """How `episode_success` is decided.
+
+  - ``ever``: sticky; success after touching the goal once (old behaviour).
+  - ``final``: current error at the step the evaluator reads, i.e. a terminal
+    error gate. This rejects a high-speed fly-through that leaves the goal.
+  - ``dwell``: success after ``success_dwell_steps`` consecutive steps inside
+    the goal. This is the strictest "actually arrived and stayed" criterion.
+  """
+  success_dwell_steps: int = 20
+  """Consecutive in-goal steps required when ``success_mode == "dwell"``."""
   difficulty: Literal["fixed", "random_per_episode"] = "random_per_episode"
 
   # Used when difficulty == "fixed". Expressed relative to each env origin.
