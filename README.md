@@ -22,7 +22,7 @@ This README records **what has been built so far, how it works, what was measure
 | Multi-head storage/PPO + fixed reward scales + training entry point | **Step 2 done** (7 tests pass) |
 | Preference command + λ conditioning + BC converter | **Step 3 done** (12 tests pass) |
 | Multi-head GCR-PPO with PCGrad + per-head TensorBoard logging | **Step 4 done** (16 tests pass) |
-| Fixed-λ evaluation + EE-speed logging (`evaluate_morl.py`) | **Step 5 done** (18 tests pass) |
+| Fixed-λ evaluation + EE-speed logging + visual check (`evaluate_morl.py`, `visualize_morl.py`) | **Step 5 done** (19 tests pass; MP4/HTML report + live viewer) |
 | Hypervolume grid / baselines; safety (CMDP) | Next (steps 6–7) |
 | CMDP safety constraints | Deferred (Month 3) |
 | Vision / DP3 point-cloud policy | Deferred (after MORL baseline) |
@@ -86,7 +86,9 @@ sim/ur5e_mjlab/              All current simulation/training/eval code
   evaluate_policy.py         Success-gate deterministic evaluator
   evaluate_objective.py      Any-objective deterministic evaluator (+ EE speed)
   evaluate_morl.py           Fixed-λ MORL evaluator: success, returns, EE speed
+  visualize_morl.py          MP4 + contact sheet + metrics/trajectory + HTML report
   view_policy.py             Viser live 3D viewer
+  view_morl_policy.py        Viser viewer with λ preset buttons + sensitivity note
   smoke_test_env.py          Env + vector-reward consistency checks
 calibration/                 Real-robot calibration (not used in this sim stage)
 configs/, scripts/           Utility/launch directories (not used in this sim stage)
@@ -371,6 +373,40 @@ Expected visuals: BC reaches the moving target; energy-only stays almost still; 
 
 To stop a restarted viewer, kill its `uv run ... view_policy.py` process. The ports are free again after the restart.
 
+### 4.7 Visual check for the λ-conditioned policy
+
+`visualize_morl.py` produces a self-contained report for one 27-D checkpoint:
+
+```bash
+cd sim/ur5e_mjlab
+PYTHONPATH=. uv run --with mjlab python visualize_morl.py \
+  --checkpoint /home/rahat/log/rsl_rl/ur5e_bc/random_target_large/model_0_lambda.pt \
+  --lambda 1 0 0 \
+  --out-dir /tmp/opencode/morl_visuals
+```
+
+It writes:
+
+- `reach.mp4` — real-time (50 fps) offscreen render of the full episode;
+- `contact_sheet.png` — start / approach / mid / near / final frames;
+- `rollout_metrics.png` — EE error, EE speed, cumulative returns, and xy/xz/yz EE trajectories against the target;
+- `eval_summary.png` + `eval_rows.json` — fixed-λ success/error/returns/speed table and JSON for the hypervolume grid;
+- `index.html` — all of the above on one page.
+
+`view_morl_policy.py` is the live counterpart:
+
+```bash
+PYTHONPATH=. uv run --with mjlab python view_morl_policy.py \
+  --checkpoint /home/rahat/log/rsl_rl/ur5e_bc/random_target_large/model_0_lambda.pt \
+  --port 8080
+```
+
+The GUI has λ preset buttons and a current-λ readout. For the converted BC checkpoint it also displays that the λ input columns are zero, because the actor then ignores λ by construction. This is expected: step 3 only widened the 24-D BC actor, so the visual check confirms the observation/action path and the success behaviour; it cannot demonstrate preference conditioning until a λ-conditioned policy is actually trained.
+
+The episode recorder deliberately stops before the timeout auto-reset. mjlab resets inside `vec.step`, so the returned frame and metrics otherwise describe the *next* episode; dropping that transition keeps the last video frame and final error at the real end of the reach.
+
+Generated fixed-target run for the converted BC checkpoint at λ=(1,0,0): **299 frames**, min position error **0.0116 m**, final error **0.0116 m**, EE speed max **4.02 m/s**, p95 **0.97 m/s**, zero self-collisions. The 4-row fixed-λ table is identical across λ for the reason above.
+
 ---
 
 ## 5. Results so far
@@ -555,6 +591,14 @@ uv run --with mjlab python view_policy.py \
   --checkpoint-dir /home/rahat/log/rsl_rl/ur5e_bc/random_target_large \
   --checkpoint /home/rahat/log/rsl_rl/ur5e_bc/random_target_large/model_0.pt \
   --random-target --device cpu --port 8080
+
+# 7. MORL visual check + live viewer
+PYTHONPATH=. uv run --with mjlab python visualize_morl.py \
+  --checkpoint /home/rahat/log/rsl_rl/ur5e_bc/random_target_large/model_0_lambda.pt \
+  --lambda 1 0 0 --out-dir /tmp/opencode/morl_visuals
+PYTHONPATH=. uv run --with mjlab python view_morl_policy.py \
+  --checkpoint /home/rahat/log/rsl_rl/ur5e_bc/random_target_large/model_0_lambda.pt \
+  --port 8080
 ```
 
 ---
@@ -1150,7 +1194,7 @@ Per-head normalisation means λ weights normalised advantages, not raw returns. 
 | Checkpoint | Min position error (mean / max) | Episode success | EE speed max | EE speed p95 |
 | --- | ---: | ---: | ---: | ---: |
 | BC success actor (24-D) | `0.0080 / 0.0147 m` | `1.00` | `4.94 m/s` | `1.03 m/s` |
-| Converted BC actor, λ=(1,0,0) (27-D) | `0.0103 / 0.0272 m` | `1.00` | `5.02 m/s` | `0.99 m/s` |
+| Converted BC actor, λ=(1,0,0) (27-D) | `0.0103 / 0.0272 m` | `1.00` | `5.02 m/s` | `1.00 m/s` |
 
 Both pass the `0.05 m` success gate, but p95 EE speed is ~2.3× the cited `0.43 m/s` rig bound and the max is ~11×. The max is the initial reach transient; the p95 is still above the bound. The rate limiter is **not applied yet**: it changes action feasibility, so it needs its own before/after success-gate table rather than being slipped into the training env. `evaluate_objective.py` and `evaluate_morl.py` now report max/p95 so that comparison is one command.
 
@@ -1218,12 +1262,15 @@ Implemented in `MultiHeadPPO.compute_returns` (per head, `1 - Var(R_c - V_c) / V
    - `evaluate_morl.py` pins λ via `PreferenceCommand.set_fixed_lambda`, loads a 27-D actor, and runs full 300-step episodes. It reports per λ: success rate, min position error (mean/max), objective returns, EE speed max/p95, and self-collision fraction; `--json-out` writes the rows for the later hypervolume grid.
    - Default λ set is the three vertices plus uniform; `--lambda` can be repeated for any grid.
    - Both evaluators now latch the **minimum** position error over the episode, because the final metric is read after the timeout reset assigns a new target. The success gate is the latched `episode_success` plus `min_error < 0.05 m`.
-   - `make_morl_env_cfg(fixed_target=True)` pins the target for comparable λ rows; `tests/test_evaluate_morl.py` smoke-tests the evaluator fields.
-   - Measured BC at λ=(1,0,0): success `1.00`, min error `0.0103 m` (max `0.0272 m`), EE speed p95 `0.99 m/s` — the speed result is recorded in §27.7.
+   - `make_morl_env_cfg(fixed_target=True)` pins the target for comparable λ rows; `tests/test_evaluate_morl.py` smoke-tests the evaluator fields and the timeout-reset exclusion.
+   - Measured BC at λ=(1,0,0): success `1.00`, min error `0.0103 m` (max `0.0272 m`), EE speed p95 `1.00 m/s` — the speed result is recorded in §27.7.
+   - **Visual check (2026-12-02):** `visualize_morl.py` renders a 50 fps MP4, contact sheet, error/speed/return curves, EE-trajectory projections, and an HTML report. `view_morl_policy.py` is the live Viser viewer with λ preset buttons and a sensitivity note.
+   - The converted BC actor has **zero λ input columns**, so all fixed-λ rows are identical by construction. The visual report states this explicitly; it verifies the λ observation/action path and the success behaviour, not preference conditioning.
+   - The evaluator now drops the auto-reset transition. In mjlab a timeout reset happens inside `vec.step`, so the returned frame/metrics belong to the next episode; breaking before recording keeps the final error and last video frame at the real end of the reach.
 
    ```bash
    PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run --with mjlab --with pytest python -m pytest tests/test_morl_gae.py tests/test_morl_ppo.py tests/test_morl_preferences.py tests/test_morl_pcgrad.py tests/test_evaluate_morl.py -q
-   # 18 passed
+   # 19 passed
    ```
 
 Before step 2, the reward-shape checks are confirmed: installed `process_env_step` receives `extras`, and the runner/logger reward path can remain scalar.

@@ -60,3 +60,33 @@ def test_evaluate_returns_all_fields(tmp_path) -> None:
     assert set(row["returns"]) == {"success", "energy", "smooth"}
   finally:
     vec.close()
+
+
+def test_evaluate_drops_timeout_transition(tmp_path) -> None:
+  """A done returned by `vec.step` is post-reset; do not record it."""
+  cfg = make_morl_env_cfg(2, play=True, preference=True, fixed_target=True)
+  cfg.episode_length_s = 0.1  # 5 policy steps at dt=0.02.
+  env = ManagerBasedRlEnv(cfg=cfg, device="cpu")
+  vec = MoVecEnvWrapper(env)
+  try:
+    runner_cfg = make_morl_runner_cfg(
+      steps_per_env=2,
+      iterations=1,
+      num_learning_epochs=1,
+      num_mini_batches=1,
+      experiment_name="morl_eval_timeout_unit",
+    )
+    runner = make_morl_runner(
+      vec,
+      runner_cfg,
+      tmp_path,
+      "cpu",
+      reward_weights=[1.0, 0.0, 0.0],
+      use_preferences=True,
+    )
+    row = _evaluate(vec, runner.alg._raw_actor, env, (1.0, 0.0, 0.0), 10, "cpu")
+
+    assert env.max_episode_length == 5
+    assert row["steps"] == env.max_episode_length - 1
+  finally:
+    vec.close()

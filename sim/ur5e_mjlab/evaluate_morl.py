@@ -70,6 +70,7 @@ def _evaluate(
   returns = torch.zeros(len(env.reward_manager.active_terms), device=device)
   speeds: list[torch.Tensor] = []
   successes = torch.zeros(env.num_envs, device=device)
+  last_error = command.metrics["position_error"].detach().clone()
   min_error = torch.full((env.num_envs,), float("inf"), device=device)
   collisions = 0
   for _ in range(steps):
@@ -78,6 +79,11 @@ def _evaluate(
     )
     actions = actor(td)
     obs, _, dones, _ = vec.step(actions)
+
+    # A timeout auto-resets before `vec.step` returns, so these post-step
+    # metrics would describe the next episode. Drop that last transition.
+    if bool(torch.any(dones)):
+      break
 
     terms = ur5e_mdp.get_reward_vector(env)
     returns += terms.detach().mean(dim=0)
@@ -88,18 +94,15 @@ def _evaluate(
     successes = torch.maximum(
       successes, command.metrics["episode_success"].detach()
     )
-    min_error = torch.minimum(
-      min_error, command.metrics["position_error"].detach()
-    )
+    last_error = command.metrics["position_error"].detach().clone()
+    min_error = torch.minimum(min_error, last_error)
     hits = ur5e_mdp.r_self_collision(env, SELF_COLLISION_SENSOR, 5.0)
     collisions += int((hits > 0).sum().item())
 
-    if bool(torch.any(dones)):
-      break
-
   steps_done = len(speeds)
+  if steps_done == 0:
+    raise RuntimeError("no steps recorded before the episode ended")
   all_speeds = torch.cat([s.flatten() for s in speeds])
-  error = command.metrics["position_error"].detach()
   names = list(env.reward_manager.active_terms)
 
   row = {
@@ -108,8 +111,8 @@ def _evaluate(
     "success_rate": float(successes.mean().item()),
     "min_error_mean": float(min_error.mean().item()),
     "min_error_max": float(min_error.max().item()),
-    "final_error_mean": float(error.mean().item()),
-    "final_error_max": float(error.max().item()),
+    "final_error_mean": float(last_error.mean().item()),
+    "final_error_max": float(last_error.max().item()),
     "ee_speed_max": float(all_speeds.max().item()),
     "ee_speed_p95": float(torch.quantile(all_speeds, 0.95).item()),
     "self_collision_frac": collisions / max(steps_done * env.num_envs, 1),

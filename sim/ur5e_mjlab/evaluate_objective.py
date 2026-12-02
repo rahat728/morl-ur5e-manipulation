@@ -72,6 +72,7 @@ def main() -> None:
   obs, _ = vec.reset()
   successes = torch.zeros(env.num_envs, device=args.device)
   min_error = torch.full((env.num_envs,), float("inf"), device=args.device)
+  final_error = command.metrics["position_error"].detach().clone()
   speeds: list[torch.Tensor] = []
 
   reward_sum = 0.0
@@ -91,6 +92,11 @@ def main() -> None:
       actions = actor(td)
       obs, rewards, dones, _ = vec.step(actions)
 
+      # A timeout auto-resets before `vec.step` returns, so everything below
+      # would describe the *next* episode. Stop before recording it.
+      if bool(torch.any(dones)):
+        break
+
       reward_sum += float(rewards.detach().mean().item())
       action_abs_sum += float(actions.detach().abs().mean().item())
       vel_abs_sum += float(robot.data.joint_vel.detach().abs().mean().item())
@@ -104,9 +110,8 @@ def main() -> None:
       successes = torch.maximum(
         successes, command.metrics["episode_success"].detach()
       )
-      min_error = torch.minimum(
-        min_error, command.metrics["position_error"].detach()
-      )
+      final_error = command.metrics["position_error"].detach().clone()
+      min_error = torch.minimum(min_error, final_error)
       speeds.append(
         torch.norm(
           robot.data.site_lin_vel_w[:, ee_ids].squeeze(1), dim=-1
@@ -118,12 +123,11 @@ def main() -> None:
       collision_hits += int((collisions > 0).sum().item())
       collision_steps += env.num_envs
 
-      if bool(torch.any(dones)):
-        break
-
-  error = command.metrics["position_error"].detach()
+  error = final_error
   threshold = command.cfg.success_threshold
-  steps_done = step + 1
+  steps_done = len(speeds)
+  if steps_done == 0:
+    raise RuntimeError("no steps recorded before the episode ended")
   names = list(env.reward_manager.active_terms)
   all_speeds = torch.cat([s.flatten() for s in speeds])
 
