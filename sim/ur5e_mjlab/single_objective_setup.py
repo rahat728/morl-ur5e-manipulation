@@ -36,6 +36,7 @@ def make_env_cfg(
   action_rate_limit_rad_s: float | None = None,
   success_mode: str = "final",
   success_dwell_steps: int = 20,
+  episode_length_s: float = 6.0,
 ):
   """Build the env cfg used by every single-objective gate run."""
   if objective not in OBJECTIVES:
@@ -47,6 +48,7 @@ def make_env_cfg(
     action_rate_limit_rad_s=action_rate_limit_rad_s,
     success_mode=success_mode,
     success_dwell_steps=success_dwell_steps,
+    episode_length_s=episode_length_s,
   )
   # Raw reward signals (no dt scaling) make the learnability check easier to read.
   cfg.scale_rewards_by_dt = False

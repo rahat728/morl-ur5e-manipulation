@@ -162,6 +162,7 @@ def main() -> None:
     help="Episode success criterion recorded in the demo metadata.",
   )
   ap.add_argument("--success-dwell-steps", type=int, default=20)
+  ap.add_argument("--episode-length-s", type=float, default=6.0)
   args = ap.parse_args()
 
   cfg = make_env_cfg(
@@ -171,6 +172,7 @@ def main() -> None:
     action_rate_limit_rad_s=args.action_rate_limit,
     success_mode=args.success_mode,
     success_dwell_steps=args.success_dwell_steps,
+    episode_length_s=args.episode_length_s,
   )
   env = ManagerBasedRlEnv(cfg=cfg, device=args.device)
   env.seed(args.seed)
