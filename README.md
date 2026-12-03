@@ -28,7 +28,8 @@ This README records **what has been built so far, how it works, what was measure
 | Fixed-λ vertex sweep (CPU, 200 iterations × 4 vertices) | **Done, preliminary** (25 tests pass; BC-anchor needed; front degenerate) |
 | External review + adaptive-LR diagnosis + BC speed sweep | **Done** (`bb646d3`; fixed schedule preserves success; 29 tests pass) |
 | Objective redesign (force-squared energy, action-rate smooth) | **Done** (independence gate passed per-step; §27.13) |
-| Hypervolume grid / baselines; safety (CMDP) | Next (IK oracles + interior-λ runs first) |
+| IK-oracle BC baselines under E1 objectives (128 paired episodes) | **Done** (success `1.000`; policy-level energy/smooth trade-off; §27.14) |
+| Hypervolume grid / baselines; safety (CMDP) | Next (interior-λ E1 runs first; HV only after controlled λ sweep) |
 | CMDP safety constraints | Deferred (Month 3) |
 | Vision / DP3 point-cloud policy | Deferred (after MORL baseline) |
 
@@ -1458,4 +1459,58 @@ This passes the independence gate at the per-step level. The cross-policy speed 
 ```bash
 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run --with mjlab --with pytest python -m pytest tests/ -q
 # 29 passed
+```
+
+### 27.14 IK-oracle BC baselines under the new objectives (2026-12-03)
+
+The E1 redesign left one open question: the speed sweep only moves the cap under a single frozen actor, so it cannot show whether `success/energy/smooth` are independent across *policies*. Two IK-oracle demonstration sets were generated and cloned with the same BC pipeline:
+
+- cap `0.45`, 6 s: 76,800 samples; checkpoint `/home/rahat/log/rsl_rl/ur5e_bc/random_target_lr045/model_0.pt`.
+- cap `0.3`, 10 s: 128,000 samples; checkpoint `/home/rahat/log/rsl_rl/ur5e_bc/random_target_lr03/model_0.pt`.
+
+Each oracle checkpoint and the original capped BC (`random_target_large_lr06`) were evaluated on **8 seeds × 16 envs = 128 paired episodes per condition**. Seeds and targets are shared across checkpoints at matched cap/length; `evaluate_bc_sweep.py` wrote the raw rows and `analyze_bc_baselines.py` computed 2,000-resample percentile bootstrap CIs plus matched paired deltas. Raw rows and the analysis log are in `/home/rahat/log/rsl_rl/ur5e_eval/2026-12-03/`. Higher (less negative) `R_energy`/`R_smooth` is better.
+
+| actor | T | cap | success [95% CI] | `R_energy` [95% CI] | `R_smooth` [95% CI] | err | EE p95 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| sweep | 6s | 0.20 | 0.000 [0.000,0.000] | −172.58 [−181.26,−164.18] | −418.78 [−441.34,−394.59] | 0.2336 | 0.182 |
+| sweep | 6s | 0.30 | 0.547 [0.453,0.633] | −171.53 [−180.79,−162.92] | −418.88 [−441.10,−397.41] | 0.0634 | 0.252 |
+| sweep | 6s | 0.40 | 0.977 [0.945,1.000] | −172.43 [−181.32,−163.56] | −418.96 [−442.20,−395.50] | 0.0185 | 0.312 |
+| sweep | 6s | 0.50 | 0.977 [0.945,1.000] | −173.46 [−183.23,−164.09] | −419.01 [−442.68,−396.28] | 0.0184 | 0.363 |
+| sweep | 6s | 0.60 | 0.977 [0.945,1.000] | −174.58 [−183.33,−165.57] | −419.07 [−442.52,−396.27] | 0.0184 | 0.407 |
+| sweep | 10s | 0.20 | 0.812 [0.742,0.875] | −269.63 [−284.43,−256.00] | −418.82 [−443.52,−395.69] | 0.0310 | 0.175 |
+| sweep | 10s | 0.30 | 0.977 [0.945,1.000] | −269.87 [−284.87,−255.50] | −418.89 [−442.32,−396.99] | 0.0184 | 0.236 |
+| sweep | 10s | 0.40 | 0.977 [0.945,1.000] | −270.71 [−286.08,−255.98] | −418.96 [−441.47,−395.97] | 0.0184 | 0.284 |
+| sweep | 10s | 0.50 | 0.977 [0.945,1.000] | −271.74 [−287.59,−257.39] | −419.01 [−441.03,−397.02] | 0.0184 | 0.322 |
+| sweep | 10s | 0.60 | 0.977 [0.945,1.000] | −272.86 [−287.01,−257.61] | −419.07 [−441.02,−396.82] | 0.0184 | 0.354 |
+| oracle 0.45 | 6s | 0.45 | 1.000 [1.000,1.000] | −172.14 [−180.35,−163.80] | −424.25 [−448.08,−401.20] | 0.0191 | 0.334 |
+| oracle 0.45 | 6s | 0.60 | 1.000 [1.000,1.000] | −175.76 [−183.98,−167.31] | −424.34 [−448.51,−399.78] | 0.0193 | 0.402 |
+| oracle 0.30 | 10s | 0.30 | 1.000 [1.000,1.000] | −281.49 [−295.67,−266.63] | −416.47 [−436.48,−395.73] | 0.0189 | 0.232 |
+| oracle 0.30 | 10s | 0.45 | 1.000 [1.000,1.000] | −282.88 [−297.77,−268.43] | −416.58 [−438.10,−395.42] | 0.0189 | 0.301 |
+| oracle 0.30 | 10s | 0.60 | 1.000 [1.000,1.000] | −284.56 [−298.84,−270.88] | −416.68 [−437.54,−395.70] | 0.0189 | 0.352 |
+
+Matched paired deltas (oracle − sweep, 128 pairs):
+
+| comparison | success | `R_energy` | `R_smooth` |
+| --- | ---: | ---: | ---: |
+| T=6s, cap=0.60, oracle 0.45 | +0.023 [+0.000,+0.055] | −1.18 [−2.11,−0.18] | −5.27 [−6.51,−4.00] |
+| T=10s, cap=0.30, oracle 0.30 | +0.023 [+0.000,+0.055] | −11.62 [−13.45,−9.64] | +2.42 [+0.90,+3.98] |
+| T=10s, cap=0.60, oracle 0.30 | +0.023 [+0.000,+0.055] | −11.70 [−13.64,−9.73] | +2.40 [+0.86,+3.85] |
+
+**1. The speed cap no longer aliases the objectives.** Within the sweep, cap `0.2→0.6` changes `R_energy` by only ~2.0 (6 s) / ~3.2 (10 s) and `R_smooth` by ~0.3, while 6 s success rises `0.000→0.977`. Under the old objectives the same sweep moved energy `−82→−141` and smooth `−14→−43` and had cross-policy `ρ≈+0.999`. The force-squared/action-rate terms are therefore not just a speed proxy.
+
+**2. The oracle BCs are a stronger success baseline.** Both reach `1.000` at every tested condition. The paired success advantage over the sweep is `+0.023 [+0.000,+0.055]`: 3/128 discordant episodes, exact McNemar `p=0.25`, so it is practically useful but not statistically strong at this sample size. The cap-0.3 checkpoint's earlier 4-env training-time eval reported `0.25` success; the 128-episode paired eval gives `1.000`, so treat the 4-env number as too noisy rather than as a policy failure.
+
+**3. A real policy-level energy/smooth trade-off exists.** At the same cap and horizon (T=10 s, cap 0.3), the cap-0.3 oracle is smoother than the broad BC (`+2.42 [+0.90,+3.98]`) but spends more energy (`−11.62 [−13.45,−9.64]`); the same pattern holds at cap 0.6 (`+2.40` smooth, `−11.70` energy). At 6 s, the cap-0.45 oracle is less smooth (`−5.27 [−6.51,−4.00]`) and slightly more energy-hungry (`−1.18 [−2.11,−0.18]`) than the sweep at cap 0.6, while keeping `1.000` success. Cross-policy condition-mean correlations are not the old `+1` redundancy: T=10 s success–energy `−0.533`, success–smooth `+0.423`, energy–smooth `−0.961`; T=6 s `−0.402`, `−0.419`, `+0.361`. The strong T=10 s energy–smooth value is a *trade-off* (negative), not redundant coupling; with only 7-8 condition means these correlations are descriptive and several CIs still overlap.
+
+**Decision.** The new objectives pass the cross-policy independence check in the sense that they are no longer one speed axis, and the oracle BCs become the success reference. Do **not** compute hypervolume from these two demonstration policies. Next run interior-λ fixed-schedule multi-head PPO under E1 (critic warmup, frozen `log_std`, no adaptive-KL collapse, no old anchored-vertex front) and compare against oracle-0.30/oracle-0.45 at matched caps using this same 128-episode protocol. Only a controlled λ sweep that spans the energy/smooth trade-off while preserving success supports an HV claim.
+
+Reproduce the summary table and paired tests with:
+
+```bash
+cd sim/ur5e_mjlab
+UV_HTTP_TIMEOUT=300 PYTHONPATH=. uv run --with mjlab python analyze_bc_baselines.py \
+  --set sweep=/home/rahat/log/rsl_rl/ur5e_eval/2026-12-03/bc_speed_sweep_e1_128.json \
+  --set oracle_045=/home/rahat/log/rsl_rl/ur5e_eval/2026-12-03/bc_oracle_045_128.json \
+  --set oracle_03=/home/rahat/log/rsl_rl/ur5e_eval/2026-12-03/bc_oracle_03_128.json \
+  --pair sweep:oracle_045 --pair sweep:oracle_03
 ```
