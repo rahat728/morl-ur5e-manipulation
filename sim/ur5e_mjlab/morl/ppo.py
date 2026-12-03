@@ -116,6 +116,19 @@ class MultiHeadPPO(PPO):
       param.requires_grad_(False)
 
   @torch.no_grad()
+  def freeze_log_std(self) -> None:
+    """Freeze the learned action-noise parameter during BC finetuning.
+
+    The BC actor's state-independent `std` is part of the narrow success basin;
+    letting PPO increase it early adds exploration noise that can erase the
+    reach behaviour. The mean is still trainable.
+    """
+    std_param = getattr(getattr(self.actor, "distribution", None), "std_param", None)
+    if std_param is None:
+      raise AttributeError("actor distribution has no std_param to freeze")
+    std_param.requires_grad_(False)
+
+  @torch.no_grad()
   def _apply_pcgrad(
     self, objective_grads: list[list[torch.Tensor]]
   ) -> list[torch.Tensor]:

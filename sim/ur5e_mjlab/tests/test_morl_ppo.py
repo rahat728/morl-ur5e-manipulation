@@ -183,6 +183,34 @@ def test_bc_anchor_freezes_actor_copy_and_updates(tmp_path) -> None:
     vec.close()
 
 
+def test_freeze_log_std_preserves_action_noise(tmp_path) -> None:
+  """BC finetuning can freeze std while leaving the action mean trainable."""
+  from mjlab.envs import ManagerBasedRlEnv
+
+  env = ManagerBasedRlEnv(cfg=make_morl_env_cfg(2), device="cpu")
+  vec = MoVecEnvWrapper(env)
+  try:
+    cfg = make_morl_runner_cfg(
+      steps_per_env=4,
+      iterations=1,
+      num_learning_epochs=1,
+      num_mini_batches=1,
+      experiment_name="morl_freeze_std_test",
+    )
+    runner = make_morl_runner(
+      vec, cfg, tmp_path, "cpu", reward_weights=[1.0, 0.0, 0.0]
+    )
+    alg = runner.alg
+    alg.freeze_log_std()
+    std = alg.actor.distribution.std_param
+    assert not std.requires_grad
+    before = std.detach().clone()
+    runner.learn(1)
+    torch.testing.assert_close(std.detach(), before)
+  finally:
+    vec.close()
+
+
 def test_fixed_schedule_keeps_learning_rate(tmp_path) -> None:
   """Adaptive KL can lift lr to 1e-2; a fixed schedule must not move it."""
   from mjlab.envs import ManagerBasedRlEnv

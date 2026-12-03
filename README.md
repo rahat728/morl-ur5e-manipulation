@@ -1458,7 +1458,7 @@ This passes the independence gate at the per-step level. The cross-policy speed 
 
 ```bash
 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run --with mjlab --with pytest python -m pytest tests/ -q
-# 29 passed
+# 30 passed
 ```
 
 ### 27.14 IK-oracle BC baselines under the new objectives (2026-12-03)
@@ -1502,7 +1502,7 @@ Matched paired deltas (oracle − sweep, 128 pairs):
 
 **3. A real policy-level energy/smooth trade-off exists.** At the same cap and horizon (T=10 s, cap 0.3), the cap-0.3 oracle is smoother than the broad BC (`+2.42 [+0.90,+3.98]`) but spends more energy (`−11.62 [−13.45,−9.64]`); the same pattern holds at cap 0.6 (`+2.40` smooth, `−11.70` energy). At 6 s, the cap-0.45 oracle is less smooth (`−5.27 [−6.51,−4.00]`) and slightly more energy-hungry (`−1.18 [−2.11,−0.18]`) than the sweep at cap 0.6, while keeping `1.000` success. Cross-policy condition-mean correlations are not the old `+1` redundancy: T=10 s success–energy `−0.533`, success–smooth `+0.423`, energy–smooth `−0.961`; T=6 s `−0.402`, `−0.419`, `+0.361`. The strong T=10 s energy–smooth value is a *trade-off* (negative), not redundant coupling; with only 7-8 condition means these correlations are descriptive and several CIs still overlap.
 
-**Decision.** The new objectives pass the cross-policy independence check in the sense that they are no longer one speed axis, and the oracle BCs become the success reference. Do **not** compute hypervolume from these two demonstration policies. Next run interior-λ fixed-schedule multi-head PPO under E1 (critic warmup, frozen `log_std`, no adaptive-KL collapse, no old anchored-vertex front) and compare against oracle-0.30/oracle-0.45 at matched caps using this same 128-episode protocol. Only a controlled λ sweep that spans the energy/smooth trade-off while preserving success supports an HV claim.
+**Decision.** The new objectives pass the cross-policy independence check in the sense that they are no longer one speed axis, and the oracle BCs become the success reference. Do **not** compute hypervolume from these two demonstration policies. Next run interior-λ fixed-schedule multi-head PPO under E1 (critic warmup, frozen `log_std`, no adaptive-KL collapse, no old anchored-vertex front) and compare against oracle-0.30/oracle-0.45 at matched caps using this same 128-episode protocol. Only a controlled λ sweep that spans the energy/smooth trade-off while preserving success supports an HV claim. The training entry point now exposes `--episode-length-s` (to match the 10 s oracle runs) and `--freeze-log-std` (to keep the BC action-noise parameter fixed during finetuning); the critic still needs a warmup/trust-region strategy for the first interior-λ runs.
 
 Reproduce the summary table and paired tests with:
 

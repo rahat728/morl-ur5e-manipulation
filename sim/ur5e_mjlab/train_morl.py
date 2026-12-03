@@ -105,6 +105,17 @@ def main() -> None:
   ap.add_argument("--device", default="cpu")
   ap.add_argument("--seed", type=int, default=42)
   ap.add_argument("--init-std", type=float, default=0.05)
+  ap.add_argument(
+    "--episode-length-s",
+    type=float,
+    default=None,
+    help="Episode length override (None keeps the env default, currently 6 s).",
+  )
+  ap.add_argument(
+    "--freeze-log-std",
+    action="store_true",
+    help="Freeze the BC action-noise parameter; useful for narrow BC finetuning.",
+  )
   ap.add_argument("--entropy-coef", type=float, default=0.0)
   ap.add_argument("--learning-rate", type=float, default=3e-4)
   ap.add_argument("--num-learning-epochs", type=int, default=5)
@@ -161,6 +172,9 @@ def main() -> None:
       )
 
   fixed_lambda = tuple(weights.tolist()) if args.preference_mode == "fixed" else None
+  env_kwargs = {}
+  if args.episode_length_s is not None:
+    env_kwargs["episode_length_s"] = args.episode_length_s
   env = ManagerBasedRlEnv(
     cfg=make_morl_env_cfg(
       args.num_envs,
@@ -169,6 +183,7 @@ def main() -> None:
       action_rate_limit_rad_s=args.action_rate_limit,
       success_mode=args.success_mode,
       success_dwell_steps=args.success_dwell_steps,
+      **env_kwargs,
     ),
     device=args.device,
   )
@@ -220,6 +235,12 @@ def main() -> None:
       map_location=args.device,
     )
     print(f"Loaded actor from {args.bc_checkpoint}")
+
+  if args.freeze_log_std:
+    if args.bc_checkpoint is None:
+      raise SystemExit("--freeze-log-std requires --bc-checkpoint")
+    runner.alg.freeze_log_std()
+    print("Action std:      frozen at the BC value")
 
   if args.bc_anchor_coef > 0.0:
     if args.bc_checkpoint is None:
