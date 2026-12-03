@@ -59,6 +59,7 @@ def make_ur5e_reaching_env_cfg(
   action_rate_limit_rad_s: float | None = None,
   success_mode: str = "final",
   success_dwell_steps: int = 20,
+  episode_length_s: float = EPISODE_LENGTH_S,
 ) -> ManagerBasedRlEnvCfg:
   actor_terms = {
     "joint_pos": ObservationTermCfg(
@@ -223,5 +224,5 @@ def make_ur5e_reaching_env_cfg(
       ),
     ),
     decimation=4,
-    episode_length_s=EPISODE_LENGTH_S,
+    episode_length_s=episode_length_s,
   )

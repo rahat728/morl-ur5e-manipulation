@@ -110,6 +110,19 @@ def main() -> None:
   ap.add_argument("--num-learning-epochs", type=int, default=5)
   ap.add_argument("--num-mini-batches", type=int, default=4)
   ap.add_argument(
+    "--schedule",
+    choices=("adaptive", "fixed"),
+    default="adaptive",
+    help="LR schedule. Use 'fixed' for BC finetuning: adaptive can raise the"
+    " lr to 1e-2 and erase a narrow BC basin.",
+  )
+  ap.add_argument("--desired-kl", type=float, default=0.01)
+  ap.add_argument(
+    "--normalize-advantage-per-minibatch",
+    action="store_true",
+    help="Normalise advantages per minibatch instead of over the rollout.",
+  )
+  ap.add_argument(
     "--bc-checkpoint",
     type=Path,
     default=None,
@@ -175,6 +188,9 @@ def main() -> None:
     learning_rate=args.learning_rate,
     num_learning_epochs=args.num_learning_epochs,
     num_mini_batches=args.num_mini_batches,
+    schedule=args.schedule,
+    desired_kl=args.desired_kl,
+    normalize_advantage_per_mini_batch=args.normalize_advantage_per_minibatch,
     experiment_name=args.experiment_name,
     run_name=run_name,
   )

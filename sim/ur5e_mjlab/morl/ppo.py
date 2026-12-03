@@ -238,6 +238,15 @@ class MultiHeadPPO(PPO):
       st.returns[step] = advantage + st.values[step]
     st.advantages = st.returns - st.values
 
+    # Normalise each head over the whole rollout (stock rsl_rl behaviour when
+    # per-minibatch normalisation is off). Per-minibatch normalisation is
+    # noisier at small batch sizes, so it is opt-in.
+    if not self.normalize_advantage_per_mini_batch:
+      adv = st.advantages
+      mean = adv.mean(dim=(0, 1), keepdim=True)
+      std = adv.std(dim=(0, 1), keepdim=True)
+      st.advantages = (adv - mean) / (std + 1e-8)
+
     # Per-head explained variance, logged once per rollout.
     for i, name in enumerate(self.reward_component_names):
       returns = st.returns[..., i]
@@ -312,10 +321,16 @@ class MultiHeadPPO(PPO):
           for param_group in self.optimizer.param_groups:
             param_group["lr"] = self.learning_rate
 
-      # Per-head normalisation, then the preference weighting and kappa.
+      # Per-head normalisation (unless already done over the rollout), then
+      # the preference weighting and kappa.
       # README §27.3: Â_c = (A_c-μ_c)/σ_c; A = Σ_c w_c Â_c; Ã = A/std(A).
       adv = batch.advantages
-      adv_norm = (adv - adv.mean(dim=0, keepdim=True)) / (adv.std(dim=0, keepdim=True) + 1e-8)
+      if self.normalize_advantage_per_mini_batch:
+        adv_norm = (adv - adv.mean(dim=0, keepdim=True)) / (
+          adv.std(dim=0, keepdim=True) + 1e-8
+        )
+      else:
+        adv_norm = adv
       weights = self._batch_weights(batch)
       weighted_adv = (adv_norm * weights).sum(dim=-1)
       kappa = 1.0 / (weighted_adv.std() + 1e-8)

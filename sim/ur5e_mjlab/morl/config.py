@@ -64,6 +64,7 @@ def make_morl_env_cfg(
   action_rate_limit_rad_s: float | None = None,
   success_mode: str = "final",
   success_dwell_steps: int = 20,
+  episode_length_s: float = EPISODE_LENGTH_S,
 ):
   """Three-objective env with fixed rescaling and safety folded into success.
 
@@ -83,6 +84,7 @@ def make_morl_env_cfg(
     action_rate_limit_rad_s=action_rate_limit_rad_s,
     success_mode=success_mode,
     success_dwell_steps=success_dwell_steps,
+    episode_length_s=episode_length_s,
   )
   cfg.scale_rewards_by_dt = False
 
@@ -136,6 +138,9 @@ def make_morl_runner_cfg(
   learning_rate: float = 3e-4,
   num_learning_epochs: int = 5,
   num_mini_batches: int = 4,
+  schedule: str = "adaptive",
+  desired_kl: float = 0.01,
+  normalize_advantage_per_mini_batch: bool = False,
   experiment_name: str = "ur5e_morl",
   run_name: str = "cpu",
 ) -> RslRlOnPolicyRunnerCfg:
@@ -161,6 +166,9 @@ def make_morl_runner_cfg(
     algorithm=RslRlPpoAlgorithmCfg(
       class_name="morl:MultiHeadPPO",
       learning_rate=learning_rate,
+      schedule=schedule,
+      desired_kl=desired_kl,
+      normalize_advantage_per_mini_batch=normalize_advantage_per_mini_batch,
       num_learning_epochs=num_learning_epochs,
       num_mini_batches=num_mini_batches,
       gamma=0.99,

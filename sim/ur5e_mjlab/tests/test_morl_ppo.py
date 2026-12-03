@@ -181,3 +181,34 @@ def test_bc_anchor_freezes_actor_copy_and_updates(tmp_path) -> None:
       raise AssertionError("negative anchor coefficient should raise ValueError")
   finally:
     vec.close()
+
+
+def test_fixed_schedule_keeps_learning_rate(tmp_path) -> None:
+  """Adaptive KL can lift lr to 1e-2; a fixed schedule must not move it."""
+  from mjlab.envs import ManagerBasedRlEnv
+
+  env = ManagerBasedRlEnv(cfg=make_morl_env_cfg(2), device="cpu")
+  vec = MoVecEnvWrapper(env)
+  try:
+    cfg = make_morl_runner_cfg(
+      steps_per_env=4,
+      iterations=1,
+      num_learning_epochs=1,
+      num_mini_batches=1,
+      learning_rate=1e-5,
+      schedule="fixed",
+      experiment_name="morl_fixed_lr_test",
+    )
+    runner = make_morl_runner(
+      vec, cfg, tmp_path, "cpu", reward_weights=[1.0, 0.0, 0.0]
+    )
+    alg = runner.alg
+    assert alg.schedule == "fixed"
+    assert alg.learning_rate == 1e-5
+    assert alg.normalize_advantage_per_mini_batch is False
+
+    runner.learn(1)
+    assert alg.learning_rate == 1e-5
+    assert all(g["lr"] == 1e-5 for g in alg.optimizer.param_groups)
+  finally:
+    vec.close()
