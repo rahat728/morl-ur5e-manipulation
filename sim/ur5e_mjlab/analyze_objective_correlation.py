@@ -39,6 +39,15 @@ def main() -> None:
   ap.add_argument("--device", default="cpu")
   ap.add_argument("--seed", type=int, default=42)
   ap.add_argument("--action-rate-limit", type=float, default=0.6)
+  ap.add_argument(
+    "--energy-objective", choices=("abs_power", "force_sq"), default="abs_power"
+  )
+  ap.add_argument(
+    "--smooth-objective",
+    choices=("acceleration", "action_rate", "jerk"),
+    default="acceleration",
+  )
+  ap.add_argument("--smooth-scale", type=float, default=1.0e4)
   args = ap.parse_args()
 
   cfg = make_ur5e_reaching_env_cfg(
@@ -46,6 +55,9 @@ def main() -> None:
     play=True,
     action_rate_limit_rad_s=args.action_rate_limit,
     success_mode="final",
+    energy_objective=args.energy_objective,
+    smooth_objective=args.smooth_objective,
+    smooth_scale=args.smooth_scale,
   )
   cfg.scale_rewards_by_dt = False
   env = ManagerBasedRlEnv(cfg=cfg, device=args.device)

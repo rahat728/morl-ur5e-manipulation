@@ -26,7 +26,9 @@ This README records **what has been built so far, how it works, what was measure
 | Stricter success gate + joint-target rate limiter (pre-MORL fixes) | **Done** (24 tests pass; `0.6 rad/s` cap selected) |
 | Regenerated capped BC baseline + objective correlation | **Done** (`0.9625` final/dwell success, `0.0186 m`) |
 | Fixed-λ vertex sweep (CPU, 200 iterations × 4 vertices) | **Done, preliminary** (25 tests pass; BC-anchor needed; front degenerate) |
-| Hypervolume grid / baselines; safety (CMDP) | Next (GPU-scale training or residual/KL design first) |
+| External review + adaptive-LR diagnosis + BC speed sweep | **Done** (`bb646d3`; fixed schedule preserves success; 29 tests pass) |
+| Objective redesign (force-squared energy, action-rate smooth) | **Done** (independence gate passed per-step; §27.13) |
+| Hypervolume grid / baselines; safety (CMDP) | Next (IK oracles + interior-λ runs first) |
 | CMDP safety constraints | Deferred (Month 3) |
 | Vision / DP3 point-cloud policy | Deferred (after MORL baseline) |
 
@@ -1410,4 +1412,50 @@ Artifacts (gitignored, under `/home/rahat/log/rsl_rl/ur5e_morl_cpu_vertices/`): 
 ```bash
 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run --with mjlab --with pytest python -m pytest tests/ -q
 # 25 passed
+```
+
+### 27.13 External review, adaptive-LR cause, and objective redesign (2026-12-03)
+
+The review prompt sent to an external reviewer is saved verbatim in `docs/llm-review-prompt-2026-12-03.md`. Three findings changed the plan.
+
+**1. The collapse was mostly an LR-schedule artifact.** `RslRlPpoAlgorithmCfg` defaults to `schedule="adaptive"` with a floor of `1e-5` and a ceiling of `1e-2`. Our `--learning-rate 1e-6` was therefore silently raised to `1e-5`, and adaptive KL could keep multiplying it toward `1e-2`. `train_morl.py` now exposes `--schedule {adaptive,fixed}`, `--desired-kl`, and `--normalize-advantage-per-minibatch`; `MultiHeadPPO` normalises each head over the whole rollout by default (stock rsl_rl behaviour) and only per minibatch when requested. Fixed schedule keeps the optimizer lr constant (tested). Unanchored λ=(1,0,0) with `--schedule fixed --learning-rate 1e-5` kept **1.000 success at iteration 150** (`0.0236 m`, zero collisions) and **0.9375 at iteration 199** (`0.0288 m`). Fixed lr is necessary but not sufficient; λ=(0,1,0) remains degenerate (success 0), as expected with zero success weight.
+
+**2. BC speed sweep is a real baseline, but it is a speed knob.** `evaluate_bc_sweep.py` evaluates the frozen BC actor over 5 caps × 2 episode lengths with paired seeds (4 × 16 = 64 episodes per cell) and writes per-episode returns. 95% bootstrap CIs:
+
+| T | cap | Success [CI] | `R_energy` [CI] | `R_smooth` [CI] | EE p95 |
+|---:|---:|---:|---:|---:|---:|
+| 6s | 0.2 | 0.000 [0.000,0.000] | −82.49 [−85.55,−79.44] | −14.09 [−14.88,−13.38] | 0.179 |
+| 6s | 0.3 | 0.516 [0.391,0.641] | −102.66 [−106.34,−99.04] | −23.19 [−24.55,−21.90] | 0.247 |
+| 6s | 0.4 | 0.969 [0.922,1.000] | −117.90 [−122.53,−113.47] | −30.80 [−32.81,−28.89] | 0.307 |
+| 6s | 0.5 | 0.969 [0.922,1.000] | −129.24 [−134.38,−124.28] | −37.09 [−39.57,−34.78] | 0.360 |
+| 6s | 0.6 | 0.969 [0.922,1.000] | −140.59 [−146.15,−135.25] | −43.05 [−45.95,−40.37] | 0.405 |
+| 10s | 0.2 | 0.750 [0.641,0.844] | −93.93 [−97.42,−90.53] | −16.70 [−17.68,−15.78] | 0.171 |
+| 10s | 0.3 | 0.969 [0.922,1.000] | −106.77 [−110.92,−102.77] | −24.11 [−25.66,−22.64] | 0.233 |
+| 10s | 0.4 | 0.969 [0.922,1.000] | −118.06 [−122.72,−113.60] | −30.80 [−32.82,−28.89] | 0.283 |
+| 10s | 0.5 | 0.969 [0.922,1.000] | −129.28 [−134.43,−124.31] | −37.09 [−39.57,−34.78] | 0.322 |
+| 10s | 0.6 | 0.969 [0.922,1.000] | −140.61 [−146.18,−135.27] | −43.05 [−45.95,−40.37] | 0.355 |
+
+Under the old objectives, cross-policy `R_energy` vs `R_smooth` correlation was `+0.999` at 6 s and `+1.000` at 10 s: the two axes were the same speed knob. Done in `/tmp/opencode/bc_speed_sweep.json`; raw per-episode rows make a bootstrapped HV comparison possible later. `episode_length_s` is now configurable in `make_ur5e_reaching_env_cfg` / `make_morl_env_cfg`.
+
+**3. Objectives redesigned for E1.** `make_morl_env_cfg` now defaults to:
+- **energy**: `r_energy_force_sq = −Σ(F_j/force_scale)²`, a copper-loss proxy that charges for holding torque against gravity and therefore admits a posture trade-off with redundant joints. Absolute mechanical power stays available as `energy_objective="abs_power"` and is retained as a logged diagnostic / single-objective gate term.
+- **smooth**: `r_action_rate = −||a_t − a_{t−1}||²/scale` on the raw action (jerk `r_jerk` is also available). Unlike `−||qddot||²`, it is not masked by the joint-target rate limiter.
+
+The legacy single-objective gates keep `abs_power` + `acceleration`, so earlier gate results remain valid. Raw per-step BC magnitudes under the new terms (16 envs, 2 seeds, cap 0.6): success `0.624`, energy `−603.0`, smooth `−0.0145`. The fixed scales are now `MORL_REWARD_SCALES = {success: 1, energy: 1000, smooth: 0.01}`, i.e. env weights `{1, 0.001, 100}`; `Σ vector == reward_buf` is still asserted.
+
+Per-step correlations on the BC rollout with the new terms (`analyze_objective_correlation.py --energy-objective force_sq --smooth-objective action_rate --smooth-scale 0.01`):
+
+| Pair | Old objectives | New objectives |
+| --- | ---: | ---: |
+| success–energy | +0.847 | +0.558 |
+| success–smooth | +0.774 | +0.120 |
+| energy–smooth | +0.879 | −0.087 |
+
+This passes the independence gate at the per-step level. The cross-policy speed sweep cannot test action-rate independence because every cap uses the same raw policy (the sweep barely moves `R_smooth`, −436.7 → −437.0); that must be tested with policy-diverse data (future from-scratch / oracle BC checkpoints). The old anchored-vertex front in §27.12 was measured under the **old** objectives and must not be compared numerically with new-objective runs.
+
+**Decision.** Keep `success/energy/smooth` with the new definitions. Next: recompute the IK-oracle BCs at caps 0.3/0.45 and the interior-λ fixed-schedule runs under the new objectives, with ≥128 paired episodes and CIs; only then consider hypervolume. `tests/test_objective_variants.py` covers the config wiring, `vector.sum == reward_buf`, non-positive penalty terms, and invalid variants.
+
+```bash
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run --with mjlab --with pytest python -m pytest tests/ -q
+# 29 passed
 ```

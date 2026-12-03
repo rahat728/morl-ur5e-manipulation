@@ -60,6 +60,10 @@ def make_ur5e_reaching_env_cfg(
   success_mode: str = "final",
   success_dwell_steps: int = 20,
   episode_length_s: float = EPISODE_LENGTH_S,
+  energy_objective: str = "abs_power",
+  smooth_objective: str = "acceleration",
+  energy_force_scale: float = 1.0,
+  smooth_scale: float = 1.0e4,
 ) -> ManagerBasedRlEnvCfg:
   actor_terms = {
     "joint_pos": ObservationTermCfg(
@@ -140,6 +144,40 @@ def make_ur5e_reaching_env_cfg(
   # (0.99 at 5 cm). If single-objective PPO reaches the neighbourhood but not
   # the 5 cm threshold, the fix is a two-scale kernel (coarse + fine), not a
   # smaller std. Decide that at the Month-2 learnability gate.
+  if energy_objective == "abs_power":
+    energy_func = ur5e_mdp.r_energy
+    energy_params = {
+      "asset_cfg": SceneEntityCfg(
+        "robot", joint_names=(".*",), actuator_names=(".*",)
+      )
+    }
+  elif energy_objective == "force_sq":
+    energy_func = ur5e_mdp.r_energy_force_sq
+    energy_params = {
+      "asset_cfg": SceneEntityCfg(
+        "robot", joint_names=(".*",), actuator_names=(".*",)
+      ),
+      "force_scale": energy_force_scale,
+    }
+  else:
+    raise ValueError(f"unknown energy_objective: {energy_objective}")
+
+  if smooth_objective == "acceleration":
+    smooth_func = ur5e_mdp.r_smooth
+    smooth_params = {
+      "asset_cfg": SceneEntityCfg("robot", joint_names=(".*",)),
+      "acc_scale": smooth_scale,
+    }
+  elif smooth_objective in ("action_rate", "jerk"):
+    smooth_func = (
+      ur5e_mdp.r_action_rate
+      if smooth_objective == "action_rate"
+      else ur5e_mdp.r_jerk
+    )
+    smooth_params = {"scale": smooth_scale}
+  else:
+    raise ValueError(f"unknown smooth_objective: {smooth_objective}")
+
   rewards = {
     "success": RewardTermCfg(
       func=ur5e_mdp.r_success,
@@ -151,23 +189,14 @@ def make_ur5e_reaching_env_cfg(
       },
     ),
     "energy": RewardTermCfg(
-      func=ur5e_mdp.r_energy,
+      func=energy_func,
       weight=1.0,
-      params={
-        "asset_cfg": SceneEntityCfg(
-          "robot", joint_names=(".*",), actuator_names=(".*",)
-        )
-      },
+      params=energy_params,
     ),
     "smooth": RewardTermCfg(
-      func=ur5e_mdp.r_smooth,
+      func=smooth_func,
       weight=1.0,
-      params={
-        "asset_cfg": SceneEntityCfg("robot", joint_names=(".*",)),
-        # Raw ||qddot||^2 is ~1e4-1e5 per step under random actions. Scale it
-        # into the same rough range as success (~0-1) and energy (~-1 to -10).
-        "acc_scale": 1.0e4,
-      },
+      params=smooth_params,
     ),
   }
 

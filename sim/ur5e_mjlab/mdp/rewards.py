@@ -146,3 +146,51 @@ def r_smooth(
   robot: Entity = env.scene[asset_cfg.name]
   joint_acc = robot.data.joint_acc[:, asset_cfg.joint_ids]
   return -torch.sum(torch.square(joint_acc), dim=-1) / acc_scale
+
+
+def r_energy_force_sq(
+  env: ManagerBasedRlEnv,
+  asset_cfg: SceneEntityCfg = _DEFAULT_ASSET_CFG,
+  force_scale: float = 1.0,
+) -> torch.Tensor:
+  """Negative squared actuator force: -sum((F_j / force_scale)^2).
+
+  Copper-loss proxy. Unlike absolute mechanical power, it charges for
+  *holding torque* against gravity even when the arm is still. That creates
+  a posture trade-off: a 6-DOF arm has redundant joint configurations that
+  reach the same EE pose with different gravitational torque. Keep the
+  absolute-power reward (`r_energy`) as a logged diagnostic.
+  """
+  robot: Entity = env.scene[asset_cfg.name]
+  force = robot.data.actuator_force[:, asset_cfg.actuator_ids] / force_scale
+  return -torch.sum(torch.square(force), dim=-1)
+
+
+def r_action_rate(
+  env: ManagerBasedRlEnv,
+  scale: float = 1.0,
+  action_term: str = "joint_pos",
+) -> torch.Tensor:
+  """Negative squared change of the raw policy action: -||a_t-a_{t-1}||^2/scale.
+
+  Uses the action manager's raw action, so this measures the commanded
+  motion rather than the realized acceleration (which the rate limiter can
+  mask). Per-step correlation against `r_energy` is near zero on the BC
+  baseline, unlike acceleration smoothness.
+  """
+  action = env.action_manager.action
+  prev = env.action_manager.prev_action
+  return -torch.sum(torch.square(action - prev), dim=-1) / scale
+
+
+def r_jerk(
+  env: ManagerBasedRlEnv,
+  scale: float = 1.0,
+  action_term: str = "joint_pos",
+) -> torch.Tensor:
+  """Negative squared second difference of the raw action (jerk proxy)."""
+  action = env.action_manager.action
+  prev = env.action_manager.prev_action
+  prev_prev = env.action_manager.prev_prev_action
+  jerk = action - 2.0 * prev + prev_prev
+  return -torch.sum(torch.square(jerk), dim=-1) / scale

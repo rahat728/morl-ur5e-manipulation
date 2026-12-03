@@ -31,13 +31,14 @@ from reaching_env_cfg import (
 )
 
 # Fixed constants measured once from the BC policy over full 300-step
-# episodes (README §27.6). Per-step magnitudes at that operating point:
-#   success 0.934, energy -22.98, smooth -0.186
+# episodes under the 0.6 rad/s cap (README §27.6 / §27.13). Raw per-step
+# magnitudes with force-squared energy and action-rate smoothness:
+#   success 0.624, energy -603.0, smooth -0.0145
 # Round each to a power of 10 and divide the reward term by it.
 MORL_REWARD_SCALES: dict[str, float] = {
   "success": 1.0,
-  "energy": 10.0,
-  "smooth": 0.1,
+  "energy": 1000.0,
+  "smooth": 0.01,
 }
 MORL_REWARD_WEIGHTS: dict[str, float] = {
   name: 1.0 / scale for name, scale in MORL_REWARD_SCALES.items()
@@ -65,6 +66,10 @@ def make_morl_env_cfg(
   success_mode: str = "final",
   success_dwell_steps: int = 20,
   episode_length_s: float = EPISODE_LENGTH_S,
+  energy_objective: str = "force_sq",
+  smooth_objective: str = "action_rate",
+  energy_force_scale: float = 1.0,
+  smooth_scale: float = 1.0,
 ):
   """Three-objective env with fixed rescaling and safety folded into success.
 
@@ -85,6 +90,10 @@ def make_morl_env_cfg(
     success_mode=success_mode,
     success_dwell_steps=success_dwell_steps,
     episode_length_s=episode_length_s,
+    energy_objective=energy_objective,
+    smooth_objective=smooth_objective,
+    energy_force_scale=energy_force_scale,
+    smooth_scale=smooth_scale,
   )
   cfg.scale_rewards_by_dt = False
 
