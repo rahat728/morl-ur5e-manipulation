@@ -1526,7 +1526,7 @@ UV_HTTP_TIMEOUT=300 PYTHONPATH=. uv run --with mjlab python analyze_bc_baselines
 - `action_rate` is kept as an opt-in diagnostic and now **masks step 0** (`episode_length_buf <= 1`). On the same BC the step-0 fraction of the masked return is `0.000`.
 - Scales `{success: 1, energy: 0.05, smooth: 100}` give per-step terms of O(0.5–0.6) on the frozen BC. These are provisional until the E2 128-episode baselines land; recompute them from the new rows before training.
 
-`diagnose_objectives.py` also reports final joint configuration and `|q−home|`, so a posture-shift explanation can be tested directly. On the cap-0.3 oracle, final `|q−home| = 1.981` and mean per-step `q̈² = 69.52`; acceleration is not dominated by step 0.
+`diagnose_objectives.py` also reports final joint configuration and `|q−home|`, so a posture-shift explanation can be tested directly. On the cap-0.3 oracle, final `|q−home| = 1.981`. The single-episode trace gives mean per-step `Σq̈² = 69.52`, i.e. `−0.695`/step after the `0.01` smooth weight; across the 128 evaluation episodes the smooth term averages `−0.458`/step, implying `Σq̈² ≈ 45.8`. Acceleration is not dominated by step 0.
 
 **E2 oracle baseline (128 paired episodes, seeds 42–49).** The cap-0.3 IK-oracle BC stays at `success = 1.000` under E2:
 
