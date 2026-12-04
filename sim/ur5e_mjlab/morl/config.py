@@ -29,16 +29,19 @@ from reaching_env_cfg import (
   SELF_COLLISION_SENSOR,
   make_ur5e_reaching_env_cfg,
 )
+from ur5e_constants import UR5E_ACTUATOR_FORCE_LIMITS
 
 # Fixed constants measured once from the BC policy over full 300-step
-# episodes under the 0.6 rad/s cap (README §27.6 / §27.13). Raw per-step
-# magnitudes with force-squared energy and action-rate smoothness:
-#   success 0.624, energy -603.0, smooth -0.0145
-# Round each to a power of 10 and divide the reward term by it.
+# episodes under the 0.6 rad/s cap (README §27.6 / §27.13). E2 raw per-step
+# magnitudes with per-joint normalized force-squared energy and measured
+# joint-acceleration smoothness:
+#   success 0.624, energy -0.030, smooth -48.4 (cap 0.3 / 10 s BC)
+# Round each to a power of 10 and divide the reward term by it. The smooth
+# value is the raw acceleration cost, so the weight is 1/100.
 MORL_REWARD_SCALES: dict[str, float] = {
   "success": 1.0,
-  "energy": 1000.0,
-  "smooth": 0.01,
+  "energy": 0.05,
+  "smooth": 100.0,
 }
 MORL_REWARD_WEIGHTS: dict[str, float] = {
   name: 1.0 / scale for name, scale in MORL_REWARD_SCALES.items()
@@ -67,8 +70,8 @@ def make_morl_env_cfg(
   success_dwell_steps: int = 20,
   episode_length_s: float = EPISODE_LENGTH_S,
   energy_objective: str = "force_sq",
-  smooth_objective: str = "action_rate",
-  energy_force_scale: float = 1.0,
+  smooth_objective: str = "acceleration",
+  energy_force_scale: float | tuple[float, ...] = UR5E_ACTUATOR_FORCE_LIMITS,
   smooth_scale: float = 1.0,
 ):
   """Three-objective env with fixed rescaling and safety folded into success.

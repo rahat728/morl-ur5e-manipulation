@@ -77,6 +77,19 @@ HOME_KEYFRAME = EntityCfg.InitialStateCfg(
   joint_vel={".*": 0.0},
 )
 
+# Actuator force ranges from the menagerie UR5e MJCF. The three wrist joints
+# are rated at ~5x lower torque than the shoulder/elbow joints, so a uniform
+# force scale would under-penalize wrist effort. The E2 energy objective
+# divides each joint force by its own limit before squaring.
+UR5E_ACTUATOR_FORCE_LIMITS: tuple[float, ...] = (
+  150.0,
+  150.0,
+  150.0,
+  28.0,
+  28.0,
+  28.0,
+)
+
 ##
 # Collision config.
 ##

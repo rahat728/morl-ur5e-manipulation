@@ -151,19 +151,30 @@ def r_smooth(
 def r_energy_force_sq(
   env: ManagerBasedRlEnv,
   asset_cfg: SceneEntityCfg = _DEFAULT_ASSET_CFG,
-  force_scale: float = 1.0,
+  force_scale: float | tuple[float, ...] = 1.0,
 ) -> torch.Tensor:
-  """Negative squared actuator force: -sum((F_j / force_scale)^2).
+  """Negative squared actuator force, normalized per actuator.
 
-  Copper-loss proxy. Unlike absolute mechanical power, it charges for
-  *holding torque* against gravity even when the arm is still. That creates
-  a posture trade-off: a 6-DOF arm has redundant joint configurations that
-  reach the same EE pose with different gravitational torque. Keep the
-  absolute-power reward (`r_energy`) as a logged diagnostic.
+  `Σ_j (F_j / force_scale_j)^2` is a copper-loss proxy. Unlike absolute
+  mechanical power, it charges for *holding torque* against gravity even when
+  the arm is still. That creates a posture trade-off: a 6-DOF arm has
+  redundant joint configurations that reach the same EE pose with different
+  gravitational torque. Keep the absolute-power reward (`r_energy`) as a
+  logged diagnostic.
+
+  `force_scale` may be a scalar or one value per actuator. The MORL env passes
+  the UR5e MJCF force ranges (shoulder/elbow 150 N m, wrist 28 N m), because a
+  uniform scale would under-penalize the much weaker wrist joints.
   """
   robot: Entity = env.scene[asset_cfg.name]
-  force = robot.data.actuator_force[:, asset_cfg.actuator_ids] / force_scale
-  return -torch.sum(torch.square(force), dim=-1)
+  force = robot.data.actuator_force[:, asset_cfg.actuator_ids]
+  if not isinstance(force_scale, torch.Tensor):
+    force_scale = torch.as_tensor(
+      force_scale, device=force.device, dtype=force.dtype
+    )
+  else:
+    force_scale = force_scale.to(device=force.device, dtype=force.dtype)
+  return -torch.sum(torch.square(force / force_scale), dim=-1)
 
 
 def r_action_rate(
@@ -177,10 +188,19 @@ def r_action_rate(
   motion rather than the realized acceleration (which the rate limiter can
   mask). Per-step correlation against `r_energy` is near zero on the BC
   baseline, unlike acceleration smoothness.
+
+  The **first control step is masked**. The action manager resets
+  `prev_action` to zero, so without the mask step 0 would charge
+  `-||a_0||^2/scale` -- the full posture offset from home, not a change
+  between two actions. On the cap-0.3 BC this single artifact was 99.8% of
+  the whole `R_smooth` return. `episode_length_buf == 1` identifies exactly
+  that first step (it is incremented before rewards are computed).
   """
   action = env.action_manager.action
   prev = env.action_manager.prev_action
-  return -torch.sum(torch.square(action - prev), dim=-1) / scale
+  penalty = torch.sum(torch.square(action - prev), dim=-1) / scale
+  first_step = env.episode_length_buf <= 1
+  return -torch.where(first_step, torch.zeros_like(penalty), penalty)
 
 
 def r_jerk(

@@ -39,6 +39,7 @@ def main() -> None:
   ap.add_argument("--device", default="cpu")
   ap.add_argument("--seed", type=int, default=42)
   ap.add_argument("--action-rate-limit", type=float, default=0.6)
+  ap.add_argument("--episode-length-s", type=float, default=6.0)
   ap.add_argument(
     "--energy-objective", choices=("abs_power", "force_sq"), default="abs_power"
   )
@@ -55,6 +56,7 @@ def main() -> None:
     play=True,
     action_rate_limit_rad_s=args.action_rate_limit,
     success_mode="final",
+    episode_length_s=args.episode_length_s,
     energy_objective=args.energy_objective,
     smooth_objective=args.smooth_objective,
     smooth_scale=args.smooth_scale,

@@ -35,7 +35,7 @@ from mjlab.utils.noise import UniformNoiseCfg as Unoise
 from mjlab.viewer import ViewerConfig
 
 import mdp as ur5e_mdp
-from ur5e_constants import get_ur5e_robot_cfg
+from ur5e_constants import get_ur5e_robot_cfg, UR5E_ACTUATOR_FORCE_LIMITS
 
 EE_SITE = "attachment_site"
 COMMAND_NAME = "reach_target"
@@ -62,7 +62,7 @@ def make_ur5e_reaching_env_cfg(
   episode_length_s: float = EPISODE_LENGTH_S,
   energy_objective: str = "abs_power",
   smooth_objective: str = "acceleration",
-  energy_force_scale: float = 1.0,
+  energy_force_scale: float | tuple[float, ...] = UR5E_ACTUATOR_FORCE_LIMITS,
   smooth_scale: float = 1.0e4,
 ) -> ManagerBasedRlEnvCfg:
   actor_terms = {
