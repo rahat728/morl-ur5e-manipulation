@@ -1524,7 +1524,7 @@ UV_HTTP_TIMEOUT=300 PYTHONPATH=. uv run --with mjlab python analyze_bc_baselines
 - `energy = −Σ_j (F_j / F_max,j)²` with the UR5e MJCF force limits `(150,150,150,28,28,28)`. The wrist joints are rated ~5× lower, so a uniform scale under-penalized wrist effort.
 - `smooth = −||q̈||² / 100` (measured joint acceleration), the primary smoothness objective.
 - `action_rate` is kept as an opt-in diagnostic and now **masks step 0** (`episode_length_buf <= 1`). On the same BC the step-0 fraction of the masked return is `0.000`.
-- Scales `{success: 1, energy: 0.05, smooth: 100}` give per-step terms of O(0.5–0.6) on the frozen BC. These are provisional until the E2 128-episode baselines land; recompute them from the new rows before training.
+- Scales `{success: 1, energy: 0.05, smooth: 100}` give per-step terms of O(0.5–0.6) on the frozen BC at the experimental condition (cap 0.3 / 10 s); at cap 0.6 success and smooth grow to about `0.77`/`0.83` while energy stays near `0.55`. The scales stay fixed so the objectives remain comparable across the λ grid.
 
 `diagnose_objectives.py` also reports final joint configuration and `|q−home|`, so a posture-shift explanation can be tested directly. On the cap-0.3 oracle, final `|q−home| = 1.981`. The single-episode trace gives mean per-step `Σq̈² = 69.52`, i.e. `−0.695`/step after the `0.01` smooth weight; across the 128 evaluation episodes the smooth term averages `−0.458`/step, implying `Σq̈² ≈ 45.8`. Acceleration is not dominated by step 0.
 
@@ -1559,4 +1559,19 @@ Tests: `34 passed` (adds residual identity/bound and critic-warmup actor-frozen 
 **Pre-registered training rule (apply before looking at results).** For each training seed: evaluate checkpoints saved every 50 iterations on disjoint validation seeds (42–45, 16 envs, 64 episodes), select the **first** checkpoint with success `≥ 0.90`, and stop training at the first later checkpoint with success `< 0.90`, keeping the previous one. Do not pick the best iteration post hoc. Final claims use held-out seeds 50–57 (128 paired episodes), with the training seed as the unit of analysis.
 
 **Next E2 runs.** Rerun the frozen BC/oracle baselines and the speed sweep under E2 (in progress, outputs in `/home/rahat/log/rsl_rl/ur5e_eval/2026-12-04/`). Then run the fixed-weight λ grid with residual + critic warmup + fixed schedule, plus three controls: `λ=(1,0,0)` with the same recipe, a noise-perturbation BC weight matched to `||Δμ||`, and a null-space IK/posture optimizer. No interior-λ Pareto or hypervolume claim until the E2 objectives, checkpoint rule, seed-level CIs, and differential λ response are all verified.
+
+**Pre-registered first interior-λ command (2026-12-05, before results).** Training seed 42, `λ=(0.6,0.25,0.15)`, BC init from the cap-0.3 / 10 s IK-oracle checkpoint:
+
+```bash
+uv run --with mjlab python train_morl.py \
+  --fixed-lambda 0.6 0.25 0.15 --preference-mode none \
+  --bc-checkpoint /home/rahat/log/rsl_rl/ur5e_bc/random_target_lr03/model_0.pt \
+  --iterations 200 --num-envs 8 --steps-per-env 24 --device cpu --seed 42 \
+  --episode-length-s 10 --action-rate-limit 0.3 --success-mode final \
+  --schedule fixed --learning-rate 1e-5 --freeze-log-std \
+  --residual-max-delta 0.5 --critic-warmup-iterations 20 \
+  --experiment-name ur5e_morl_e2 --run-name interior_060_025_015_seed42
+```
+
+Checkpoints 50/100/150/199 are evaluated on validation seeds 42–45 (16 envs, 64 episodes) and `select_checkpoint.py` applies the rule above. One training seed cannot support a front; it only establishes whether the stabilized recipe keeps success at an interior λ.
 
