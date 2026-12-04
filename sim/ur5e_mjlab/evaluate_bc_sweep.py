@@ -43,6 +43,7 @@ def _evaluate(
   seeds: list[int],
   device: str,
   residual_max_delta: float | None = None,
+  action_noise_std: float = 0.0,
 ) -> list[dict]:
   rows: list[dict] = []
   for seed in seeds:
@@ -94,8 +95,14 @@ def _evaluate(
     steps = round(episode_length_s / env.step_dt)
 
     with torch.no_grad():
+      noise_generator = torch.Generator().manual_seed(seed)
       for step in range(steps):
         actions = actor(TensorDict({"actor": obs["actor"]}, batch_size=[num_envs]))
+        if action_noise_std > 0.0:
+          noise = torch.randn(
+            actions.shape, generator=noise_generator, dtype=actions.dtype
+          ).to(actions.device)
+          actions = actions + action_noise_std * noise
         obs, _, dones, _ = vec.step(actions)
         # Timeout auto-resets inside vec.step: drop the post-reset frame.
         if bool(torch.any(dones)):
@@ -116,6 +123,7 @@ def _evaluate(
       row = {
         "cap_rad_s": cap,
         "episode_length_s": episode_length_s,
+        "action_noise_std": action_noise_std,
         "seed": seed,
         "env": i,
         "steps_recorded": len(speeds),
@@ -149,6 +157,13 @@ def main() -> None:
     metavar="RAD",
     help="Rebuild a bounded residual actor before loading (match the training run).",
   )
+  ap.add_argument(
+    "--action-noise-std",
+    type=float,
+    default=0.0,
+    metavar="RAD",
+    help="Add seeded Gaussian noise to the deterministic action mean (control).",
+  )
   ap.add_argument("--json-out", type=Path, required=True)
   args = ap.parse_args()
 
@@ -163,6 +178,7 @@ def main() -> None:
         args.seeds,
         args.device,
         args.residual_max_delta,
+        args.action_noise_std,
       )
       rows.extend(part)
       mean = lambda key: sum(r[key] for r in part) / len(part)
