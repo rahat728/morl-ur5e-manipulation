@@ -292,6 +292,34 @@ def test_residual_actor_is_identity_at_init_and_bounded(tmp_path) -> None:
       base_out = residual.base(latent)
       total = residual(latent)
     assert (total - base_out).abs().max() <= 0.25 + 1e-6
+
+    # Save/reload a residual checkpoint the same way the evaluator does:
+    # rebuild the structure first, then strict-load the actor state dict.
+    checkpoint = tmp_path / "residual.pt"
+    saved = alg.save()
+    saved["iter"] = 0
+    saved["infos"] = {}
+    torch.save(saved, checkpoint)
+    with torch.no_grad():
+      expected = alg.actor(obs.clone()).clone()
+    runner2 = make_morl_runner(
+      vec,
+      make_morl_runner_cfg(
+        steps_per_env=4,
+        iterations=1,
+        num_learning_epochs=1,
+        num_mini_batches=1,
+        experiment_name="morl_residual_test",
+      ),
+      tmp_path / "reload",
+      "cpu",
+      reward_weights=[1.0, 0.0, 0.0],
+    )
+    runner2.alg.enable_residual(0.25)
+    runner2.load(str(checkpoint), load_cfg={"actor": True}, strict=True, map_location="cpu")
+    with torch.no_grad():
+      reloaded = runner2.alg.actor(obs.clone())
+    torch.testing.assert_close(reloaded, expected, atol=1e-6, rtol=0)
   finally:
     vec.close()
 

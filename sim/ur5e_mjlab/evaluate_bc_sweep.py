@@ -181,17 +181,19 @@ def main() -> None:
         args.action_noise_std,
       )
       rows.extend(part)
+      # Persist after every (length, cap) so a restart keeps completed cells.
+      args.json_out.parent.mkdir(parents=True, exist_ok=True)
+      args.json_out.write_text(json.dumps(rows, indent=2) + "\n")
       mean = lambda key: sum(r[key] for r in part) / len(part)
       ret = lambda name: sum(r["returns"][name] for r in part) / len(part)
       print(
         f"T={length:4.1f}s cap={cap:.2f}  success={mean('success'):.3f}  "
         f"err={mean('final_error'):.4f}  retS={ret('success'):7.2f}  "
         f"retE={ret('energy'):8.2f}  retM={ret('smooth'):7.2f}  "
-        f"v95={mean('ee_speed_p95'):.3f}"
+        f"v95={mean('ee_speed_p95'):.3f}",
+        flush=True,
       )
 
-  args.json_out.parent.mkdir(parents=True, exist_ok=True)
-  args.json_out.write_text(json.dumps(rows, indent=2) + "\n")
   print(f"Wrote {len(rows)} episode rows to {args.json_out}")
 
 

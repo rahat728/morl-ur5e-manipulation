@@ -1528,6 +1528,16 @@ UV_HTTP_TIMEOUT=300 PYTHONPATH=. uv run --with mjlab python analyze_bc_baselines
 
 `diagnose_objectives.py` also reports final joint configuration and `|q−home|`, so a posture-shift explanation can be tested directly. On the cap-0.3 oracle, final `|q−home| = 1.981` and mean per-step `q̈² = 69.52`; acceleration is not dominated by step 0.
 
+**E2 oracle baseline (128 paired episodes, seeds 42–49).** The cap-0.3 IK-oracle BC stays at `success = 1.000` under E2:
+
+| T | cap | success | `R_energy` [95% CI] | `R_smooth` [95% CI] | per-step S / E / M |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 s | 0.30 | 1.000 | −270.74 [−283.41,−258.47] | −228.31 [−239.83,−217.04] | +0.575 / −0.543 / −0.458 |
+| 10 s | 0.45 | 1.000 | −273.90 [−287.04,−261.76] | −324.59 [−341.58,−309.07] | +0.702 / −0.549 / −0.650 |
+| 10 s | 0.60 | 1.000 | −277.08 [−289.47,−264.55] | −413.86 [−434.90,−393.53] | +0.765 / −0.555 / −0.829 |
+
+At the experimental condition (cap 0.3 / 10 s) the three per-step contributions are within `0.46–0.58`, so the scales `{1, 0.05, 100}` are balanced and need no recalibration. Energy changes by only `6.3` from cap 0.3 to 0.6 while smooth changes by `186` and success by `95`; energy is therefore not a speed alias. The cap-0.45 / 6 s oracle is also `1.000` (`R_energy = −168.94`, `R_smooth = −322.64`).
+
 **Interior-λ checkpoints are not stable.** With E1 checkpoints re-evaluated on 64 validation episodes (seeds 42–45), success at iterations 50/100/150/199 was:
 
 | run | 50 | 100 | 150 | 199 |
