@@ -35,6 +35,41 @@ from rsl_rl.utils import resolve_callable, resolve_obs_groups
 from morl.storage import MultiHeadRolloutStorage
 
 
+def _zero_last_linear(mlp: nn.Module) -> None:
+  """Zero the last `nn.Linear` (weight and bias) of an MLP container."""
+  for module in reversed(list(mlp.modules())):
+    if isinstance(module, nn.Linear):
+      nn.init.zeros_(module.weight)
+      nn.init.zeros_(module.bias)
+      return
+  raise ValueError("MLP has no nn.Linear layer to zero")
+
+
+class ResidualMLP(nn.Module):
+  """`base(x) + max_delta * tanh(delta(x))` with a frozen `base`.
+
+  Used to turn a behaviour-cloned actor into `π = π_BC + Δ`. `delta` is a
+  copy of the BC MLP with its last layer zeroed, so the policy is exactly BC
+  at initialisation. The `tanh` bound puts a hard trust region on how far the
+  action mean may drift from BC, which directly targets the catastrophic
+  collapse seen when fine-tuning the BC actor directly.
+  """
+
+  def __init__(self, base: nn.Module, delta: nn.Module, max_delta: float) -> None:
+    super().__init__()
+    if max_delta <= 0.0:
+      raise ValueError(f"max_delta must be positive, got {max_delta}")
+    self.base = base
+    self.delta = delta
+    self.register_buffer("max_delta", torch.tensor(float(max_delta)))
+    for param in self.base.parameters():
+      param.requires_grad_(False)
+    _zero_last_linear(self.delta)
+
+  def forward(self, x: torch.Tensor) -> torch.Tensor:
+    return self.base(x) + self.max_delta * torch.tanh(self.delta(x))
+
+
 class MultiHeadPPO(PPO):
   """PPO with a per-objective critic and weighted per-head advantages.
 
@@ -93,6 +128,10 @@ class MultiHeadPPO(PPO):
     self.bc_actor: nn.Module | None = None
     self.bc_coef = 0.0
 
+    # Number of remaining updates that train only the critic. Used to warm up
+    # the value heads before the actor starts moving.
+    self.critic_warmup_remaining = 0
+
     self.explained_variance: dict[str, float] = {n: 0.0 for n in self.reward_component_names}
 
   @torch.no_grad()
@@ -127,6 +166,43 @@ class MultiHeadPPO(PPO):
     if std_param is None:
       raise AttributeError("actor distribution has no std_param to freeze")
     std_param.requires_grad_(False)
+
+  def set_critic_warmup(self, iterations: int) -> None:
+    """Train only the value heads for the next `iterations` updates."""
+    if iterations < 0:
+      raise ValueError(f"critic warmup must be >= 0, got {iterations}")
+    self.critic_warmup_remaining = int(iterations)
+
+  @torch.no_grad()
+  def enable_residual(self, max_delta: float) -> None:
+    """Convert the current actor into a bounded residual policy.
+
+    The existing MLP (typically BC-initialised) becomes a frozen base and a
+    zero-initialised copy becomes a trainable `Δ`. At initialisation the
+    policy mean is exactly BC. `max_delta` bounds `|Δ|` per action dimension
+    in action units (rad for joint targets).
+    """
+    if self.actor is not self._raw_actor:
+      raise RuntimeError("enable_residual must run before torch.compile()")
+    actor = self._raw_actor
+    base = actor.mlp
+    delta = copy.deepcopy(base)
+    residual = ResidualMLP(base, delta, max_delta).to(self.device)
+    actor.mlp = residual
+
+    # The optimizer was built from the old module tree, so register the new
+    # residual parameters explicitly. The frozen base stays in the optimizer
+    # but receives no gradients.
+    for group in self.optimizer.param_groups:
+      group["params"] = [p for p in group["params"] if p.requires_grad]
+    self.optimizer.add_param_group(
+      {
+        "params": [p for p in delta.parameters() if p.requires_grad],
+        "lr": self.learning_rate,
+      }
+    )
+    trainable = sum(p.numel() for p in delta.parameters() if p.requires_grad)
+    print(f"Residual actor:  max_delta={max_delta} rad, delta params={trainable}")
 
   @torch.no_grad()
   def _apply_pcgrad(
@@ -276,6 +352,7 @@ class MultiHeadPPO(PPO):
     mean_value_loss = 0.0
     mean_surrogate_loss = 0.0
     mean_entropy = 0.0
+    warming_up = self.critic_warmup_remaining > 0
     value_loss_components = torch.zeros(
       self.storage.num_components, device=self.device
     )
@@ -370,7 +447,12 @@ class MultiHeadPPO(PPO):
         component_value_loss = value_losses.mean(dim=0)
 
       self.optimizer.zero_grad()
-      if self.use_pcgrad:
+      surrogate_loss = torch.zeros((), device=self.device)
+      if warming_up:
+        # Critic-only warmup: keep the (BC) actor exactly fixed while the
+        # value heads learn the return scale.
+        (self.value_loss_coef * value_loss).backward()
+      elif self.use_pcgrad:
         # Per-head loss L_c = mean(w_c κ · surrogate(Â_c)), then project the
         # actor gradients and sum (README §27.3 item 6 / §27.4).
         surrogate = -adv_norm * ratio.unsqueeze(-1)
@@ -430,10 +512,13 @@ class MultiHeadPPO(PPO):
       value_loss_components += component_value_loss.detach()
 
     num_updates = self.num_learning_epochs * self.num_mini_batches
+    if self.critic_warmup_remaining > 0:
+      self.critic_warmup_remaining -= 1
     loss_dict = {
       "value": mean_value_loss / num_updates,
       "surrogate": mean_surrogate_loss / num_updates,
       "entropy": mean_entropy / num_updates,
+      "critic_warmup": float(warming_up),
     }
     for i, name in enumerate(self.reward_component_names):
       loss_dict[f"value_{name}"] = float(value_loss_components[i] / num_updates)

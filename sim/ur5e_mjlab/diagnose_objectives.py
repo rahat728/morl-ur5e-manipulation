@@ -44,6 +44,7 @@ def _load_actor(
   vec: MoVecEnvWrapper,
   device: str,
   seed: int,
+  residual_max_delta: float | None = None,
 ):
   runner_cfg = make_morl_runner_cfg(
     seed=seed,
@@ -56,6 +57,8 @@ def _load_actor(
   runner = make_morl_runner(
     vec, runner_cfg, Path("/tmp/opencode/e0_diagnostics"), device
   )
+  if residual_max_delta is not None:
+    runner.alg.enable_residual(residual_max_delta)
   runner.load(
     str(checkpoint),
     load_cfg={"actor": True},
@@ -74,6 +77,7 @@ def _trace(
   num_envs: int,
   seed: int,
   device: str,
+  residual_max_delta: float | None = None,
 ) -> tuple[dict, list[dict], list[dict]]:
   cfg = make_morl_env_cfg(
     num_envs,
@@ -85,7 +89,7 @@ def _trace(
   env = ManagerBasedRlEnv(cfg=cfg, device=device)
   env.seed(seed)
   vec = MoVecEnvWrapper(env)
-  actor = _load_actor(checkpoint, vec, device, seed)
+  actor = _load_actor(checkpoint, vec, device, seed, residual_max_delta)
 
   command = env.command_manager.get_term(COMMAND_NAME)
   robot = env.scene["robot"]
@@ -271,6 +275,13 @@ def main() -> None:
   ap.add_argument("--num-envs", type=int, default=4)
   ap.add_argument("--seeds", nargs="+", type=int, default=[42])
   ap.add_argument("--device", default="cpu")
+  ap.add_argument(
+    "--residual-max-delta",
+    type=float,
+    default=None,
+    metavar="RAD",
+    help="Rebuild a bounded residual actor before loading (match the training run).",
+  )
   ap.add_argument("--json-out", type=Path, required=True)
   args = ap.parse_args()
 
@@ -285,6 +296,7 @@ def main() -> None:
       args.num_envs,
       seed,
       args.device,
+      args.residual_max_delta,
     )
     summaries.append(summary)
     episodes.extend(rows)

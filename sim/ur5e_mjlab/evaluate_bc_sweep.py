@@ -42,6 +42,7 @@ def _evaluate(
   num_envs: int,
   seeds: list[int],
   device: str,
+  residual_max_delta: float | None = None,
 ) -> list[dict]:
   rows: list[dict] = []
   for seed in seeds:
@@ -67,6 +68,8 @@ def _evaluate(
     runner = make_morl_runner(
       vec, runner_cfg, Path("/tmp/opencode/bc_sweep"), device
     )
+    if residual_max_delta is not None:
+      runner.alg.enable_residual(residual_max_delta)
     runner.load(
       str(checkpoint),
       load_cfg={"actor": True},
@@ -139,6 +142,13 @@ def main() -> None:
   ap.add_argument("--num-envs", type=int, default=16)
   ap.add_argument("--seeds", nargs="+", type=int, default=[42, 43, 44, 45])
   ap.add_argument("--device", default="cpu")
+  ap.add_argument(
+    "--residual-max-delta",
+    type=float,
+    default=None,
+    metavar="RAD",
+    help="Rebuild a bounded residual actor before loading (match the training run).",
+  )
   ap.add_argument("--json-out", type=Path, required=True)
   args = ap.parse_args()
 
@@ -146,7 +156,13 @@ def main() -> None:
   for length in args.episode_lengths:
     for cap in args.caps:
       part = _evaluate(
-        args.checkpoint, cap, length, args.num_envs, args.seeds, args.device
+        args.checkpoint,
+        cap,
+        length,
+        args.num_envs,
+        args.seeds,
+        args.device,
+        args.residual_max_delta,
       )
       rows.extend(part)
       mean = lambda key: sum(r[key] for r in part) / len(part)

@@ -240,3 +240,92 @@ def test_fixed_schedule_keeps_learning_rate(tmp_path) -> None:
     assert all(g["lr"] == 1e-5 for g in alg.optimizer.param_groups)
   finally:
     vec.close()
+
+
+def _actor_obs(alg, batch_size: int = 3) -> TensorDict:
+  return TensorDict(
+    {"actor": torch.randn(batch_size, alg.actor.mlp[0].in_features)},
+    batch_size=[batch_size],
+  )
+
+
+def test_residual_actor_is_identity_at_init_and_bounded(tmp_path) -> None:
+  """π = π_BC + Δ must start exactly at BC and keep |Δ| <= max_delta."""
+  from mjlab.envs import ManagerBasedRlEnv
+
+  env = ManagerBasedRlEnv(cfg=make_morl_env_cfg(2), device="cpu")
+  vec = MoVecEnvWrapper(env)
+  try:
+    cfg = make_morl_runner_cfg(
+      steps_per_env=4,
+      iterations=1,
+      num_learning_epochs=1,
+      num_mini_batches=1,
+      experiment_name="morl_residual_test",
+    )
+    runner = make_morl_runner(
+      vec, cfg, tmp_path, "cpu", reward_weights=[1.0, 0.0, 0.0]
+    )
+    alg = runner.alg
+    obs = _actor_obs(alg)
+    with torch.no_grad():
+      before = alg.actor(obs.clone()).clone()
+
+    alg.enable_residual(0.25)
+    with torch.no_grad():
+      after = alg.actor(obs.clone())
+    torch.testing.assert_close(after, before, atol=1e-6, rtol=0)
+
+    residual = alg.actor.mlp
+    assert type(residual).__name__ == "ResidualMLP"
+    assert all(not p.requires_grad for p in residual.base.parameters())
+    assert any(p.requires_grad for p in residual.delta.parameters())
+    delta_ids = {id(p) for p in residual.delta.parameters()}
+    optimizer_ids = {
+      id(p) for group in alg.optimizer.param_groups for p in group["params"]
+    }
+    assert delta_ids <= optimizer_ids
+
+    runner.learn(1)
+    with torch.no_grad():
+      latent = alg.actor.get_latent(obs.clone())
+      base_out = residual.base(latent)
+      total = residual(latent)
+    assert (total - base_out).abs().max() <= 0.25 + 1e-6
+  finally:
+    vec.close()
+
+
+def test_critic_warmup_leaves_actor_unchanged(tmp_path) -> None:
+  """During critic warmup only the value heads should receive updates."""
+  from mjlab.envs import ManagerBasedRlEnv
+
+  env = ManagerBasedRlEnv(cfg=make_morl_env_cfg(2), device="cpu")
+  vec = MoVecEnvWrapper(env)
+  try:
+    cfg = make_morl_runner_cfg(
+      steps_per_env=4,
+      iterations=1,
+      num_learning_epochs=1,
+      num_mini_batches=1,
+      experiment_name="morl_warmup_test",
+    )
+    runner = make_morl_runner(
+      vec, cfg, tmp_path, "cpu", reward_weights=[1.0, 0.0, 0.0]
+    )
+    alg = runner.alg
+    actor_before = [p.detach().clone() for p in alg.actor.parameters()]
+    critic_before = [p.detach().clone() for p in alg.critic.parameters()]
+
+    alg.set_critic_warmup(1)
+    runner.learn(1)
+
+    assert alg.critic_warmup_remaining == 0
+    for old, new in zip(actor_before, alg.actor.parameters()):
+      torch.testing.assert_close(old, new)
+    assert any(
+      not torch.equal(old, new)
+      for old, new in zip(critic_before, alg.critic.parameters())
+    )
+  finally:
+    vec.close()

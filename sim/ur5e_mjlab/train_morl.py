@@ -25,6 +25,11 @@ Run from `sim/ur5e_mjlab/`:
 
 Add `--pcgrad` to project conflicting per-head actor gradients (README §27.4);
 `--pcgrad-full` removes the task/penalty priority mask.
+
+For stability on narrow BC basins, `--residual-max-delta RAD` rebuilds the
+actor as a bounded residual `π = π_BC + Δ` (base frozen, `|Δ| <= RAD`), and
+`--critic-warmup-iterations N` trains only the value heads for the first `N`
+updates.
 """
 
 from __future__ import annotations
@@ -145,6 +150,21 @@ def main() -> None:
     default=0.0,
     help="Weight of the frozen-BC action-mean MSE anchor (0 disables it).",
   )
+  ap.add_argument(
+    "--residual-max-delta",
+    type=float,
+    default=None,
+    metavar="RAD",
+    help="Convert the BC actor into a bounded residual policy π=π_BC+Δ with"
+    " |Δ|<=RAD per joint target. Requires --bc-checkpoint.",
+  )
+  ap.add_argument(
+    "--critic-warmup-iterations",
+    type=int,
+    default=0,
+    help="Train only the critic for this many iterations before PPO updates"
+    " the actor.",
+  )
   ap.add_argument("--experiment-name", default="ur5e_morl")
   ap.add_argument("--run-name", default=None)
   ap.add_argument(
@@ -242,6 +262,17 @@ def main() -> None:
     runner.alg.freeze_log_std()
     print("Action std:      frozen at the BC value")
 
+  if args.residual_max_delta is not None:
+    if args.bc_checkpoint is None:
+      raise SystemExit("--residual-max-delta requires --bc-checkpoint")
+    if args.bc_anchor_coef > 0.0:
+      raise SystemExit("--residual-max-delta and --bc-anchor-coef are redundant")
+    runner.alg.enable_residual(args.residual_max_delta)
+
+  if args.critic_warmup_iterations > 0:
+    runner.alg.set_critic_warmup(args.critic_warmup_iterations)
+    print(f"Critic warmup:   {args.critic_warmup_iterations} iterations")
+
   if args.bc_anchor_coef > 0.0:
     if args.bc_checkpoint is None:
       raise SystemExit("--bc-anchor-coef requires --bc-checkpoint")
@@ -252,6 +283,7 @@ def main() -> None:
   print(f"Env weights:     {[env.reward_manager.get_term_cfg(n).weight for n in env.reward_manager.active_terms]}")
   print(f"Preference mode: {args.preference_mode}")
   print(f"PCGrad:          {args.pcgrad} (full={args.pcgrad_full})")
+  print(f"Residual:        max_delta={args.residual_max_delta}")
   print(f"Fixed lambda:    {weights.tolist()}")
   print(f"Action cap:      {args.action_rate_limit} rad/s")
   print(f"Success mode:    {args.success_mode} (dwell={args.success_dwell_steps})")
