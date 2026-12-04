@@ -168,8 +168,19 @@ def main() -> None:
   args = ap.parse_args()
 
   rows: list[dict] = []
+  done: set[tuple[float, float]] = set()
+  if args.json_out.exists():
+    # Resume after a crash/restart: never rerun a completed cell.
+    for row in json.loads(args.json_out.read_text()):
+      rows.append(row)
+      done.add(
+        (float(row["episode_length_s"]), float(row["cap_rad_s"]))
+      )
   for length in args.episode_lengths:
     for cap in args.caps:
+      if (float(length), float(cap)) in done:
+        print(f"skip completed cell T={length:.1f}s cap={cap:.2f}", flush=True)
+        continue
       part = _evaluate(
         args.checkpoint,
         cap,
