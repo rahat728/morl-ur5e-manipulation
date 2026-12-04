@@ -55,10 +55,36 @@ def _metric(row: dict, name: str) -> float:
   return float(row["returns"][name])
 
 
+def _print_delta(
+  label: str,
+  length: float,
+  map_a: dict,
+  map_b: dict,
+  rng: np.random.Generator,
+  bootstrap: int,
+) -> None:
+  keys = sorted(set(map_a) & set(map_b))
+  if not keys:
+    return
+  cells = []
+  for name in METRICS:
+    delta = np.array([_metric(map_b[k], name) - _metric(map_a[k], name) for k in keys])
+    lo, hi = _ci(delta, rng, bootstrap)
+    cells.append(f"{delta.mean():+7.3f} [{lo:+7.3f},{hi:+7.3f}]")
+  print(f"{label} T={length:.0f}s n={len(keys):3d}  " + "  ".join(cells))
+
+
 def main() -> None:
   ap = argparse.ArgumentParser()
   ap.add_argument("--set", action="append", required=True, metavar="LABEL=PATH")
   ap.add_argument("--pair", action="append", default=[], metavar="LABEL_A:LABEL_B")
+  ap.add_argument(
+    "--pair-within",
+    action="append",
+    default=[],
+    metavar="LABEL:CAP_A:CAP_B",
+    help="Paired cap contrast inside one set at each shared episode length.",
+  )
   ap.add_argument("--bootstrap", type=int, default=2000)
   ap.add_argument("--seed", type=int, default=1234)
   args = ap.parse_args()
@@ -108,18 +134,38 @@ def main() -> None:
     ):
       map_a = {(r["seed"], r["env"]): r for r in grouped[label_a][(length, cap)]}
       map_b = {(r["seed"], r["env"]): r for r in grouped[label_b][(length, cap)]}
-      keys = sorted(set(map_a) & set(map_b))
-      if not keys:
-        continue
-      cells = []
-      for name in METRICS:
-        delta = np.array([_metric(map_b[k], name) - _metric(map_a[k], name) for k in keys])
-        lo, hi = _ci(delta, rng, args.bootstrap)
-        cells.append(f"{delta.mean():+7.3f} [{lo:+7.3f},{hi:+7.3f}]")
-      print(
-        f"{label_a}->{label_b} T={length:.0f}s cap={cap:.2f} n={len(keys):3d}  "
-        + "  ".join(cells)
+      _print_delta(
+        f"{label_a}->{label_b} cap={cap:.2f}",
+        length,
+        map_a,
+        map_b,
+        rng,
+        args.bootstrap,
       )
+
+  if args.pair_within:
+    print("\nWithin-set paired cap deltas (CAP_B - CAP_A), same policy/seeds:")
+    for spec in args.pair_within:
+      label, cap_a, cap_b = spec.split(":")
+      cap_a, cap_b = float(cap_a), float(cap_b)
+      if label not in grouped:
+        raise ValueError(f"unknown pair-within label: {label}")
+      lengths = {length for length, cap in grouped[label] if cap in (cap_a, cap_b)}
+      for length in sorted(lengths):
+        rows_a = grouped[label].get((length, cap_a))
+        rows_b = grouped[label].get((length, cap_b))
+        if rows_a is None or rows_b is None:
+          continue
+        map_a = {(r["seed"], r["env"]): r for r in rows_a}
+        map_b = {(r["seed"], r["env"]): r for r in rows_b}
+        _print_delta(
+          f"{label} {cap_a:.2f}->{cap_b:.2f}",
+          length,
+          map_a,
+          map_b,
+          rng,
+          args.bootstrap,
+        )
 
 
 if __name__ == "__main__":
