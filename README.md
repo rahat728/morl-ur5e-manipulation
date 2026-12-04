@@ -1514,3 +1514,39 @@ UV_HTTP_TIMEOUT=300 PYTHONPATH=. uv run --with mjlab python analyze_bc_baselines
   --set oracle_03=/home/rahat/log/rsl_rl/ur5e_eval/2026-12-03/bc_oracle_03_128.json \
   --pair sweep:oracle_045 --pair sweep:oracle_03
 ```
+
+### 27.15 E2 objective correction and training-stability controls (2026-12-05)
+
+**The E1 smooth objective was invalid.** A per-step trace of the cap-0.3 / 10 s oracle BC (`diagnose_objectives.py`, `/tmp/opencode/e0_bc_trace.json`) showed that step 0 contributed `−395.04` of the `−395.86` total `R_smooth`, i.e. `99.8%`. The action manager sets `prev_action = 0` at reset, so the `action_rate` term charged `−||a_0||²` — the full posture offset from home — rather than a change between two commands. `R_smooth` therefore measured initial posture, not trajectory smoothness. The E1 cross-policy conclusions in §27.14 are superseded; those numbers are retained only as a record of the invalid objective.
+
+**E2 objective (current).** Committed in `c4aad4a`:
+
+- `energy = −Σ_j (F_j / F_max,j)²` with the UR5e MJCF force limits `(150,150,150,28,28,28)`. The wrist joints are rated ~5× lower, so a uniform scale under-penalized wrist effort.
+- `smooth = −||q̈||² / 100` (measured joint acceleration), the primary smoothness objective.
+- `action_rate` is kept as an opt-in diagnostic and now **masks step 0** (`episode_length_buf <= 1`). On the same BC the step-0 fraction of the masked return is `0.000`.
+- Scales `{success: 1, energy: 0.05, smooth: 100}` give per-step terms of O(0.5–0.6) on the frozen BC. These are provisional until the E2 128-episode baselines land; recompute them from the new rows before training.
+
+`diagnose_objectives.py` also reports final joint configuration and `|q−home|`, so a posture-shift explanation can be tested directly. On the cap-0.3 oracle, final `|q−home| = 1.981` and mean per-step `q̈² = 69.52`; acceleration is not dominated by step 0.
+
+**Interior-λ checkpoints are not stable.** With E1 checkpoints re-evaluated on 64 validation episodes (seeds 42–45), success at iterations 50/100/150/199 was:
+
+| run | 50 | 100 | 150 | 199 |
+| --- | ---: | ---: | ---: | ---: |
+| anchor 100, seed 42 | 0.578 | 0.578 | 0.609 | 0.000 |
+| anchor 1000, seed 42 | 0.641 | 1.000 | 0.891 | 0.438 |
+| anchor 1000, seed 43 | 1.000 | 0.469 | 0.844 | 0.875 |
+
+The earlier `λ=(0.6,0.25,0.15)` `+12` energy/smooth effect came from selecting iteration 100 by validation success. The seed-43 replication peaks at iteration 50, not 100. With one λ and one training seed, this is a checkpoint-selection artifact, not evidence of a Pareto gain. These runs also used the invalid E1 smooth term and must be redone under E2.
+
+**Stability controls added.** Committed in `c00099a`:
+
+- `--residual-max-delta RAD`: converts the BC actor into `π = π_BC + Δ`. The BC MLP is frozen as `base`; `Δ` is a zero-initialized copy, and the action mean is `base(x) + RAD·tanh(Δ(x))`. At initialisation the policy is exactly BC, and `|Δ| ≤ RAD` is a hard trust region. Eval/diagnostic CLIs take the same flag to rebuild the structure before loading a residual checkpoint.
+- `--critic-warmup-iterations N`: for the first `N` updates only the critic loss is backpropagated, so the value heads learn the return scale before the actor moves.
+- `--freeze-log-std` remains; with residual it fixes the shared action-noise parameter.
+
+Tests: `34 passed` (adds residual identity/bound and critic-warmup actor-frozen checks).
+
+**Pre-registered training rule (apply before looking at results).** For each training seed: evaluate checkpoints saved every 50 iterations on disjoint validation seeds (42–45, 16 envs, 64 episodes), select the **first** checkpoint with success `≥ 0.90`, and stop training at the first later checkpoint with success `< 0.90`, keeping the previous one. Do not pick the best iteration post hoc. Final claims use held-out seeds 50–57 (128 paired episodes), with the training seed as the unit of analysis.
+
+**Next E2 runs.** Rerun the frozen BC/oracle baselines and the speed sweep under E2 (in progress, outputs in `/home/rahat/log/rsl_rl/ur5e_eval/2026-12-04/`). Then run the fixed-weight λ grid with residual + critic warmup + fixed schedule, plus three controls: `λ=(1,0,0)` with the same recipe, a noise-perturbation BC weight matched to `||Δμ||`, and a null-space IK/posture optimizer. No interior-λ Pareto or hypervolume claim until the E2 objectives, checkpoint rule, seed-level CIs, and differential λ response are all verified.
+
