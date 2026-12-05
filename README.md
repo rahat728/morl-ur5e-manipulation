@@ -1705,4 +1705,26 @@ Paired on the same episodes, `noise − oracle` is `−0.008 [−0.039, +0.016]`
 
 Against that calibration, the interior points' smoothness changes (`−9.8`, `−26.0`, `+10.8`) are in the same range as a same-size random perturbation, and the energy changes (`+17.7`, `+39.0`, `−5.9`) straddle it, with seed 44 matching the noise magnitude. The iid perturbation is not a substitute for a systematic policy shift, but it shows the objective pair is sensitive to tiny action changes, so the seed-dependent λ response cannot be read as preference optimisation.
 
-The RAD=0.006 pilot from §27.18 is running on seed 42 as the pre-registered falsification test; its result is recorded in the next section.
+The RAD=0.006 pilot from §27.18 is the next section.
+
+### 27.20 RAD=0.006 falsification pilot (2026-12-05)
+
+Pre-registered pilot (`§27.18`): seed 42, `λ=(0.6,0.25,0.15)`, only change `--residual-max-delta 0.006`. Validation seeds 42–45 (64 episodes, cap 0.3 / 10 s):
+
+| checkpoint | success | final err | `R_energy` | `R_smooth` |
+| ---: | ---: | ---: | ---: | ---: |
+| 50 | 1.000 | 0.0188 | −261.87 | −240.54 |
+| 100 | 1.000 | 0.0193 | −263.44 | −239.67 |
+| 150 | 1.000 | 0.0193 | −263.17 | −239.82 |
+| 199 | 1.000 | 0.0199 | −264.91 | −238.89 |
+
+The collapse is gone: success stays `1.000` through iteration 199. But the selected checkpoint (iter 50, by the same rule) is indistinguishable from the oracle BC on held-out seeds 50–57 (128 paired episodes):
+
+| policy | success [95% CI] | `R_energy` | `R_smooth` |
+| --- | ---: | ---: | ---: |
+| oracle BC | 0.984 [0.961, 1.000] | −267.23 | −234.93 |
+| v2 RAD=0.006 seed 42 @50 | 0.984 [0.961, 1.000] | −266.98 | −235.07 |
+
+Paired delta (v2 − oracle, n=128): success `+0.000 [+0.000,+0.000]`, energy `+0.257 [+0.241,+0.276]`, smooth `−0.140 [−0.156,−0.125]` — effectively zero (far smaller than the noise control's `−13.1` smoothness shift).
+
+**Reading.** The tight bound is a stability fix but not a preference-optimization fix: it prevents the collapse and also prevents the residual from moving objectives at all. This rules out "loose bound caused collapse" as the complete explanation (the measured v1 shift was already ~one cap step) and confirms the v2 pilot's stop condition: do not replicate seeds 43/44 at `RAD=0.006`. The pre-specified fallback is `RAD=0.012` (one more step of authority), but given §27.18–§27.19 (critic `EV_success≈-0.015`, soft 5 cm gate, objective shifts within noise magnitude) the more likely blocker is the success signal/gate mismatch rather than residual magnitude. The next defensible experiment is either `RAD=0.012` as the single pre-specified follow-up, or a gate-aligned success term / stronger success critic — not another λ sweep. No Pareto/hypervolume claim.
