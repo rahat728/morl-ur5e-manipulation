@@ -1538,6 +1538,30 @@ UV_HTTP_TIMEOUT=300 PYTHONPATH=. uv run --with mjlab python analyze_bc_baselines
 
 At the experimental condition (cap 0.3 / 10 s) the three per-step contributions are within `0.46–0.58`, so the scales `{1, 0.05, 100}` are balanced and need no recalibration. Energy changes by only `6.3` from cap 0.3 to 0.6 while smooth changes by `186` and success by `95`; energy is therefore not a speed alias. The cap-0.45 / 6 s oracle is also `1.000` (`R_energy = −168.94`, `R_smooth = −322.64`).
 
+**E2 speed sweep (128 paired episodes per cell, seeds 42–49).** Same frozen broad BC (`random_target_large_lr06`) as before, now under E2:
+
+| T | cap | success [95% CI] | `R_energy` [95% CI] | `R_smooth` [95% CI] |
+| ---: | ---: | ---: | ---: | ---: |
+| 6 s | 0.20 | 0.000 [0.000,0.000] | −166.10 [−173.62,−158.75] | −135.08 [−140.42,−129.81] |
+| 6 s | 0.30 | 0.547 [0.453,0.633] | −166.42 [−174.40,−159.06] | −221.51 [−231.09,−212.00] |
+| 6 s | 0.40 | 0.977 [0.945,1.000] | −168.42 [−176.11,−160.66] | −292.78 [−306.70,−279.25] |
+| 6 s | 0.50 | 0.977 [0.945,1.000] | −170.42 [−179.05,−162.30] | −352.68 [−370.33,−335.50] |
+| 6 s | 0.60 | 0.977 [0.945,1.000] | −172.41 [−179.93,−164.62] | −409.38 [−429.18,−390.42] |
+| 10 s | 0.20 | 0.812 [0.742,0.875] | −258.22 [−271.01,−246.27] | −159.28 [−166.22,−151.99] |
+| 10 s | 0.30 | 0.977 [0.945,1.000] | −259.83 [−272.99,−247.31] | −229.22 [−240.79,−218.49] |
+| 10 s | 0.40 | 0.977 [0.945,1.000] | −261.78 [−275.23,−248.94] | −292.81 [−307.01,−278.54] |
+| 10 s | 0.50 | 0.977 [0.945,1.000] | −263.78 [−277.78,−251.19] | −352.68 [−369.66,−336.78] |
+| 10 s | 0.60 | 0.977 [0.945,1.000] | −265.77 [−278.33,−252.32] | −409.38 [−429.71,−389.25] |
+
+Paired cap contrasts on the same 128 episodes:
+
+- **Energy is not a speed alias.** At 6 s, cap `0.20→0.60` changes `R_energy` by `−6.31 [−6.99,−5.63]`; at 10 s by `−7.55 [−8.33,−6.79]`, while success rises `0.000→0.977` and `0.812→0.977`. The E1 sweep's `−82→−141` energy drift and constant smooth return were artifacts of the step-0 action-rate term.
+- **Smoothness is a real speed axis.** The same contrast costs `−274.3 [−289.4,−260.1]` smooth at 6 s and `−250.1 [−263.3,−237.7]` at 10 s. Faster targets mean higher measured acceleration; this is physical, not an artifact.
+- **Smoothness is horizon-invariant.** At matched cap and `(seed, env)`, the 6 s and 10 s `R_smooth` differ by at most `0.001` (mean `2.5e-5`): the acceleration cost lives in the reach transient, while the settled hold adds ≈0. Success and energy accumulate over the hold, so only they depend on horizon. Smooth returns are comparable across 6 s and 10 s; success/energy are not.
+- **The E1 oracle-smoothness claim does not survive E2.** At T=10 s / cap 0.3 the oracle versus broad BC paired deltas are success `+0.023 [+0.000,+0.055]`, `R_energy −10.91 [−12.49,−9.24]` (oracle spends more), `R_smooth +0.91 [−1.14,+2.94]` (not significant). At cap 0.6 the smooth delta is `−4.47 [−8.78,+0.10]`, i.e. no oracle advantage. The oracle's robust benefit is 3/128 extra successes; its home-posture bias is not an energy optimiser, so it is a success reference, not an energy baseline.
+- **Cross-policy condition-mean correlations** at T=10 s are success–energy `−0.62`, success–smooth `−0.62`, energy–smooth `+0.58`; at T=6 s `−0.72`, `−0.90`, `+0.94`. Positive energy–smooth coupling means the cap knob moves both together. A Pareto claim therefore has to come from λ at a **fixed** cap; pooling caps into a front would just re-plot the speed limit.
+
+
 **Interior-λ checkpoints are not stable.** With E1 checkpoints re-evaluated on 64 validation episodes (seeds 42–45), success at iterations 50/100/150/199 was:
 
 | run | 50 | 100 | 150 | 199 |
@@ -1554,7 +1578,7 @@ The earlier `λ=(0.6,0.25,0.15)` `+12` energy/smooth effect came from selecting 
 - `--critic-warmup-iterations N`: for the first `N` updates only the critic loss is backpropagated, so the value heads learn the return scale before the actor moves.
 - `--freeze-log-std` remains; with residual it fixes the shared action-noise parameter.
 
-Tests: `34 passed` (adds residual identity/bound and critic-warmup actor-frozen checks).
+Tests: `39 passed` (adds residual identity/bound, residual checkpoint round-trip, critic-warmup actor-frozen, and pre-registered checkpoint-selection checks).
 
 **Pre-registered training rule (apply before looking at results).** For each training seed: evaluate checkpoints saved every 50 iterations on disjoint validation seeds (42–45, 16 envs, 64 episodes), select the **first** checkpoint with success `≥ 0.90`, and stop training at the first later checkpoint with success `< 0.90`, keeping the previous one. Do not pick the best iteration post hoc. Final claims use held-out seeds 50–57 (128 paired episodes), with the training seed as the unit of analysis.
 
