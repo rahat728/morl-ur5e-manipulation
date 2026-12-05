@@ -1624,3 +1624,36 @@ Paired against the cap-0.3 oracle on the same 64 episodes, iteration 50 is a sma
 Higher energy is better, so the interior point uses `17.4` less energy (≈`6.4%`) but is `10.1` less smooth (≈`4.4%`), with success unchanged at `1.000`. This is the first E2 point that moves in the λ direction while keeping the gate — but it is one training seed, the selected checkpoint is only 30 updates from BC, and the trajectory it came from collapses. It cannot support a Pareto or hypervolume claim on its own.
 
 Held-out seeds 50–57 (128 episodes) are recorded in `e2_interior_060_025_015_seed42_m50_holdout128.json`; replication seeds and the `λ` contrast are required before interpreting the `17.4 / −10.1` swap as a policy effect rather than seed noise.
+
+### 27.17 Interior-λ replication across training seeds 42–44 (2026-12-05)
+
+The pre-registered seed-42 recipe was repeated unchanged for training seeds 43 and 44 (same BC init, `λ=(0.6,0.25,0.15)`, residual `RAD=0.5`, 20 warmup iters, fixed `lr=1e-5`, frozen std, cap 0.3, T=10 s). The checkpoint rule was applied per seed on validation seeds 42–45 (64 episodes) before any held-out evaluation:
+
+| training seed | iter 50 | iter 100 | next evaluated | selected |
+| ---: | ---: | ---: | --- | ---: |
+| 42 | 1.000 | 0.297 | 150/199 ineligible after the drop | 50 |
+| 43 | 0.922 | 0.891 | stop at first later drop | 50 |
+| 44 | 0.953 | 0.125 | stop at first later drop | 50 |
+
+All three trajectories collapse after roughly 30 actor updates, so the rule selects the earliest checkpoint in every case and the "gain" is always the first 30 updates from BC. Held-out seeds 50–57 (128 paired episodes) at cap 0.3 / 10 s:
+
+| policy | success [95% CI] | `R_energy` | `R_smooth` |
+| --- | ---: | ---: | ---: |
+| oracle BC | 0.984 [0.961, 1.000] | −267.23 | −234.93 |
+| seed 42 @50 | 0.961 [0.929, 0.992] | −249.58 | −244.75 |
+| seed 43 @50 | 0.922 [0.875, 0.961] | −228.24 | −260.90 |
+| seed 44 @50 | 0.977 [0.945, 1.000] | −273.13 | −224.15 |
+
+Paired against the oracle on the same 128 episodes:
+
+| training seed | success | `R_energy` (higher is better) | `R_smooth` |
+| ---: | ---: | ---: | ---: |
+| 42 | −0.023 [−0.055, +0.000] | +17.66 [+16.31, +19.01] | −9.82 [−10.86, −8.84] |
+| 43 | −0.062 [−0.109, −0.023] | +38.99 [+35.60, +42.31] | −25.97 [−28.27, −23.70] |
+| 44 | −0.008 [−0.039, +0.023] | **−5.90 [−6.33, −5.48]** | **+10.78 [+10.40, +11.16]** |
+
+**The energy direction does not replicate.** Seeds 42 and 43 spend less energy than the oracle (`+17.7`, `+39.0`), but seed 44 spends `5.9` *more* and is `10.8` smoother — the opposite move on both objectives. The within-seed paired CIs are tight, so this is not episode noise; it is training-seed variance in which basin the residual reaches before the collapse. With the training seed as the unit of analysis (`n=3`), the mean paired energy delta is `+16.9` (range `−5.9…+39.0`) and the mean smooth delta is `−8.3` (range `−26.0…+10.8`); neither is separated from zero.
+
+The instability is also systematic: every seed loses success between iteration 50 and 100 (`1.000→0.297`, `0.922→0.891`, `0.953→0.125`). Combined with the soft success kernel documented in §27.16, this is a reward/gate mismatch, not a single unlucky run.
+
+**Decision.** The replicated runs do not establish a λ-directed trade-off: the selected checkpoint is always the near-BC point, and the objective shift's sign depends on the training seed. No Pareto point or hypervolume may be computed from these three runs. The next step is the pre-registered `λ=(1,0,0)` control on the same seeds: if success-only finetuning produces objective shifts of comparable size, the interior-λ effect is indistinguishable from finetuning drift and the recipe (residual bound/lr/warmup) must be tightened before any λ grid.
