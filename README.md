@@ -1613,6 +1613,8 @@ The command pre-registered in §27.15 was run unchanged: BC init from the cap-0.
 
 `select_checkpoint.py` therefore selects iteration 50. The run is **not** stable: the policy drifts off the goal after 30 actor updates, partially recovers at 150, and collapses again by 199. As success degrades, energy keeps improving and smoothness keeps worsening, i.e. the residual is trading task success for the cheaper objectives rather than finding a success-preserving posture. The bounded residual `RAD=0.5` is too loose to prevent this at this learning rate.
 
+**Why the drift is cheap.** The dense success term is a coarse+fine Gaussian kernel (`std=0.5`, `std_fine=0.1`) with a small `0.1·‖p−p*‖` distance term. At 5 cm it still pays about `0.88`/step versus `0.98` at 2 cm, so crossing the binary gate costs little reward while the energy/smooth terms improve. The episode-end success reward confirms this: it stays at `0.45–0.57`/step (`22.7–28.3` logged units) throughout the run even when validation success falls to `0.297`. The policy is exploiting the kernel's soft boundary, not failing to learn; the gate (`position_error < 0.05`) is much sharper than the training reward.
+
 Paired against the cap-0.3 oracle on the same 64 episodes, iteration 50 is a small but consistent trade-off:
 
 | pair (oracle → interior@50) | success | `R_energy` | `R_smooth` |
