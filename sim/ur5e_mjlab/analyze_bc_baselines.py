@@ -74,6 +74,51 @@ def _print_delta(
   print(f"{label} T={length:.0f}s n={len(keys):3d}  " + "  ".join(cells))
 
 
+def _seed_delta_rows(maps_a: list[dict], maps_b: list[dict]) -> list[dict[str, float]]:
+  """Per-training-seed mean paired delta for each metric.
+
+  Each `maps_*` entry is one training seed's `(seed, env) -> row` map, so the
+  returned rows are the unit of analysis for the paper claim.
+  """
+  rows: list[dict[str, float]] = []
+  for map_a, map_b in zip(maps_a, maps_b):
+    keys = sorted(set(map_a) & set(map_b))
+    if not keys:
+      return []
+    rows.append(
+      {
+        name: float(
+          np.mean([_metric(map_b[k], name) - _metric(map_a[k], name) for k in keys])
+        )
+        for name in METRICS
+      }
+    )
+  return rows
+
+
+def _print_seed_delta(
+  label: str,
+  seed_labels: list[str],
+  length: float,
+  maps_a: list[dict],
+  maps_b: list[dict],
+  rng: np.random.Generator,
+  bootstrap: int,
+) -> None:
+  per_seed = _seed_delta_rows(maps_a, maps_b)
+  if not per_seed:
+    return
+  cells = []
+  for name in METRICS:
+    values = np.array([row[name] for row in per_seed])
+    lo, hi = _ci(values, rng, bootstrap)
+    cells.append(f"{values.mean():+7.3f} [{lo:+7.3f},{hi:+7.3f}]")
+  print(f"{label} T={length:.0f}s seeds={len(per_seed)}  " + "  ".join(cells))
+  for seed_label, row in zip(seed_labels, per_seed):
+    detail = "  ".join(f"{row[name]:+7.3f}" for name in METRICS)
+    print(f"    {seed_label:>12s}  {detail}")
+
+
 def main() -> None:
   ap = argparse.ArgumentParser()
   ap.add_argument("--set", action="append", required=True, metavar="LABEL=PATH")
@@ -84,6 +129,17 @@ def main() -> None:
     default=[],
     metavar="LABEL:CAP_A:CAP_B",
     help="Paired cap contrast inside one set at each shared episode length.",
+  )
+  ap.add_argument(
+    "--pair-seeds",
+    nargs=2,
+    action="append",
+    default=[],
+    metavar=("LABELS_A", "LABELS_B"),
+    help=(
+      "Comma-separated per-training-seed labels on each side, paired by "
+      "position; reports the mean delta and a CI across seeds."
+    ),
   )
   ap.add_argument("--bootstrap", type=int, default=2000)
   ap.add_argument("--seed", type=int, default=1234)
@@ -142,6 +198,42 @@ def main() -> None:
         rng,
         args.bootstrap,
       )
+
+  if args.pair_seeds:
+    print(
+      "\nSeed-level paired deltas (B - A; training seed is the unit of analysis):"
+    )
+    for labels_a, labels_b in args.pair_seeds:
+      seeds_a = labels_a.split(",")
+      seeds_b = labels_b.split(",")
+      if len(seeds_a) != len(seeds_b):
+        raise ValueError(
+          f"--pair-seeds needs equal-length sides, got {labels_a} and {labels_b}"
+        )
+      for label in seeds_a + seeds_b:
+        if label not in grouped:
+          raise ValueError(f"unknown pair-seeds label: {label}")
+      common = set.intersection(
+        *[set(grouped[label]) for label in seeds_a + seeds_b]
+      )
+      for length, cap in sorted(common):
+        maps_a = [
+          {(r["seed"], r["env"]): r for r in grouped[label][(length, cap)]}
+          for label in seeds_a
+        ]
+        maps_b = [
+          {(r["seed"], r["env"]): r for r in grouped[label][(length, cap)]}
+          for label in seeds_b
+        ]
+        _print_seed_delta(
+          f"{labels_a}->{labels_b} cap={cap:.2f}",
+          seeds_a,
+          length,
+          maps_a,
+          maps_b,
+          rng,
+          args.bootstrap,
+        )
 
   if args.pair_within:
     print("\nWithin-set paired cap deltas (CAP_B - CAP_A), same policy/seeds:")
