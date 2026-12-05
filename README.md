@@ -1657,3 +1657,34 @@ Paired against the oracle on the same 128 episodes:
 The instability is also systematic: every seed loses success between iteration 50 and 100 (`1.000→0.297`, `0.922→0.891`, `0.953→0.125`). Combined with the soft success kernel documented in §27.16, this is a reward/gate mismatch, not a single unlucky run.
 
 **Decision.** The replicated runs do not establish a λ-directed trade-off: the selected checkpoint is always the near-BC point, and the objective shift's sign depends on the training seed. No Pareto point or hypervolume may be computed from these three runs. The next step is the pre-registered `λ=(1,0,0)` control on the same seeds: if success-only finetuning produces objective shifts of comparable size, the interior-λ effect is indistinguishable from finetuning drift and the recipe (residual bound/lr/warmup) must be tightened before any λ grid.
+
+### 27.18 Success-only control and the action-saturation bug (2026-12-05)
+
+The `λ=(1,0,0)` control used the identical recipe (same BC init, residual `RAD=0.5`, warmup, lr, cap) with energy and smooth weights set to zero. Same checkpoint rule, same 128 held-out episodes:
+
+| training seed | val 50 | val 100 | val 150 | val 199 | selected | holdout success | `R_energy` | `R_smooth` |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 42 | 0.625 | 0.734 | 0.891 | **1.000** | 199 | 0.992 | −303.31 | −243.26 |
+| 43 | 0.812 | 0.891 | 0.219 | 0.797 | none eligible | — | — | — |
+| 44 | **1.000** | 0.922 | 0.781 | — | 50 | 0.992 | −267.48 | −231.92 |
+
+The control does not reproduce the interior collapse: seed 42 recovers to `1.000` by iteration 199, and seed 44 stays above `0.90` until 150. More importantly, the control's low-energy point (`−303.31`) is **better than every interior-λ point** (best `−273.13`) and better than the oracle (`−267.23`). The interior weights therefore do not buy the energy they were supposed to buy; the energy/smooth axis moves under success-only finetuning too. With control and interior spread spanning `−303…−228` across seeds, `λ` is not the variable that orders these points.
+
+**Root cause: the residual bound is 83× the per-step action budget.** `mdp/actions.py` clamps the applied joint target to `v_max·dt = 0.3 × 0.02 = 0.006 rad` per control step. The residual is `π = π_BC + 0.5·tanh(Δ)`, so any deflection beyond `0.006` is clipped every step: the policy cannot make a sub-cap correction, only command the target to move at the cap or backward. Near the goal that produces drive-past/stall behavior — exactly the observed pattern where success falls while force energy improves (holding at the 5 cm boundary at capped speed is cheap). The control run uses the same saturated residual, so its `−303` point is also produced by this mechanism, not by a preference.
+
+The v1 λ contrast therefore confounds preference weights with action saturation and cannot support a λ claim, a Pareto front, or hypervolume.
+
+**Pre-registered v2 recipe (before running).** Change exactly one thing: `--residual-max-delta 0.006` (one rate-limit step at cap 0.3 / 20 ms). Everything else is fixed as in §27.17: BC init from the cap-0.3/10 s oracle, `λ=(0.6,0.25,0.15)` and the `λ=(1,0,0)` control, training seeds 42–44, 8 envs × 24 steps, 200 iterations, 20 critic-warmup iterations, fixed schedule, `lr=1e-5`, frozen `log_std`, cap 0.3, T=10 s. The same selection rule applies (first checkpoint with success `≥0.90`, stop at the first later drop, no post-hoc picking) and final claims use seeds 50–57 with the training seed as the unit of analysis.
+
+Seed 42 is run first for both λ settings; replication on 43/44 proceeds only if the tighter bound removes the collapse (no drop below `0.90` before iteration 100). If `RAD=0.006` is too tight to move energy/smooth at all, `0.012` is the next pre-specified value — not an open-ended search.
+
+```bash
+UV_OFFLINE=1 uv run --with mjlab python train_morl.py \
+  --fixed-lambda 0.6 0.25 0.15 --preference-mode none \
+  --bc-checkpoint /home/rahat/log/rsl_rl/ur5e_bc/random_target_lr03/model_0.pt \
+  --iterations 200 --num-envs 8 --steps-per-env 24 --device cpu --seed 42 \
+  --episode-length-s 10 --action-rate-limit 0.3 --success-mode final \
+  --schedule fixed --learning-rate 1e-5 --freeze-log-std \
+  --residual-max-delta 0.006 --critic-warmup-iterations 20 \
+  --experiment-name ur5e_morl_e2 --run-name interior_060_025_015_seed42_rad0.006
+```
