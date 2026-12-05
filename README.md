@@ -1599,3 +1599,26 @@ uv run --with mjlab python train_morl.py \
 
 Checkpoints 50/100/150/199 are evaluated on validation seeds 42–45 (16 envs, 64 episodes) and `select_checkpoint.py` applies the rule above. One training seed cannot support a front; it only establishes whether the stabilized recipe keeps success at an interior λ.
 
+
+### 27.16 First stabilized interior-λ run under E2 (2026-12-05)
+
+The command pre-registered in §27.15 was run unchanged: BC init from the cap-0.3 / 10 s oracle, `λ=(0.6,0.25,0.15)`, bounded residual `RAD=0.5`, 20 critic-warmup iterations, fixed `lr=1e-5`, frozen `log_std`, 8 envs × 24 steps, T=10 s, cap 0.3, training seed 42. Training finished 200 iterations in 9 minutes. Validation used seeds 42–45 × 16 envs (64 episodes) at cap 0.3 / 10 s:
+
+| checkpoint | success | final err | `R_energy` | `R_smooth` | rule |
+| ---: | ---: | ---: | ---: | ---: | --- |
+| 50 | 1.000 | 0.0257 | −244.73 | −250.53 | **selected** |
+| 100 | 0.297 | 0.0593 | −326.72 | −219.09 | stop (first drop) |
+| 150 | 0.812 | 0.0322 | −277.49 | −233.54 | ineligible |
+| 199 | 0.109 | 0.0903 | −372.22 | −213.49 | ineligible |
+
+`select_checkpoint.py` therefore selects iteration 50. The run is **not** stable: the policy drifts off the goal after 30 actor updates, partially recovers at 150, and collapses again by 199. As success degrades, energy keeps improving and smoothness keeps worsening, i.e. the residual is trading task success for the cheaper objectives rather than finding a success-preserving posture. The bounded residual `RAD=0.5` is too loose to prevent this at this learning rate.
+
+Paired against the cap-0.3 oracle on the same 64 episodes, iteration 50 is a small but consistent trade-off:
+
+| pair (oracle → interior@50) | success | `R_energy` | `R_smooth` |
+| --- | ---: | ---: | ---: |
+| 64 matched episodes | +0.000 [0.000,0.000] | **+17.39** [+15.53,+19.36] | **−10.14** [−11.54,−8.64] |
+
+Higher energy is better, so the interior point uses `17.4` less energy (≈`6.4%`) but is `10.1` less smooth (≈`4.4%`), with success unchanged at `1.000`. This is the first E2 point that moves in the λ direction while keeping the gate — but it is one training seed, the selected checkpoint is only 30 updates from BC, and the trajectory it came from collapses. It cannot support a Pareto or hypervolume claim on its own.
+
+Held-out seeds 50–57 (128 episodes) are recorded in `e2_interior_060_025_015_seed42_m50_holdout128.json`; replication seeds and the `λ` contrast are required before interpreting the `17.4 / −10.1` swap as a policy effect rather than seed noise.
