@@ -1691,3 +1691,18 @@ UV_OFFLINE=1 uv run --with mjlab python train_morl.py \
   --residual-max-delta 0.006 --critic-warmup-iterations 20 \
   --experiment-name ur5e_morl_e2 --run-name interior_060_025_015_seed42_rad0.006
 ```
+
+### 27.19 Noise-matched BC control (2026-12-05)
+
+To calibrate how much the objectives move under a perturbation of the same size as the learned residual, the frozen cap-0.3 oracle BC was evaluated with seeded iid Gaussian action noise, `--action-noise-std 0.004886`. That value is the pooled per-joint RMS of the seed-42 iteration-50 residual shift measured in §27.18, so it matches the *magnitude* of the learned change (not its state-dependent direction). Same 128 held-out episodes, cap 0.3, T=10 s:
+
+| policy | success [95% CI] | `R_energy` | `R_smooth` |
+| --- | ---: | ---: | ---: |
+| oracle BC | 0.984 [0.961, 1.000] | −267.23 | −234.93 |
+| oracle BC + noise 0.0049 | 0.977 [0.953, 0.998] | −267.97 | −248.05 |
+
+Paired on the same episodes, `noise − oracle` is `−0.008 [−0.039, +0.016]` success, `−0.74 [−1.18, −0.30]` energy, and **`−13.12 [−13.67, −12.58]` smooth**. A random perturbation of the residual's magnitude therefore costs about `13` smoothness units — as much as interior seed 42 (`−9.8`) and more than seed 43 (`−26.0` only modestly exceeds it) — while moving energy by less than one unit.
+
+Against that calibration, the interior points' smoothness changes (`−9.8`, `−26.0`, `+10.8`) are in the same range as a same-size random perturbation, and the energy changes (`+17.7`, `+39.0`, `−5.9`) straddle it, with seed 44 matching the noise magnitude. The iid perturbation is not a substitute for a systematic policy shift, but it shows the objective pair is sensitive to tiny action changes, so the seed-dependent λ response cannot be read as preference optimisation.
+
+The RAD=0.006 pilot from §27.18 is running on seed 42 as the pre-registered falsification test; its result is recorded in the next section.
