@@ -1793,3 +1793,75 @@ the smallest round number that makes gate failure dominate the λ-weighted objec
 (`penalty=0`, `threshold=0.05`), (b) the penalty applies only outside the threshold and is
 exactly `P` at that point, and (c) `gate_window_steps` disables the penalty early in the episode
 and enables it inside the terminal window. Full suite: `45 passed`.
+
+### 27.22 Gate-aligned v3 pilot: negative result, CPU residual finetuning closed (2026-12-07)
+
+Pre-registered in §27.21 before any run. Two seed-42 runs, identical to §27.16 except
+`--success-gate-penalty 0.5 --success-gate-window-steps 100` (last 2 s of 500):
+
+**Wiring verification.** The gate is only useful if it is (a) actually active and (b) leaves
+the oracle comparable.
+
+| evaluation | n | success | `R_energy` | `R_smooth` | `R_success` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| oracle BC, ungated (§27.19) | 128 | 0.984 | −267.23 | −234.93 | 283.95 |
+| oracle BC, gate `P=0.5,w=100` | 128 | 0.984 | −267.23 | −234.93 | **283.17** |
+| v1 interior m100, ungated | 64 | 0.297 | −326.72 | −219.09 | 246.61 |
+| v3 interior m100, gated | 64 | 0.219 | −339.66 | −213.38 | **197.80** |
+
+The oracle loses `0.78` over 128 episodes (`0.006`/episode: a few boundary steps), while a
+policy that ends out of the gate loses `48.8` of the maximum `50`. The penalty therefore acts
+exactly on the intended terminal window and leaves the success reference intact, so the
+comparison keeps the meaning it had in §27.14–§27.20.
+
+**D1 — mechanism: rejected.** Checkpoint rule (seeds 42–45, 64 episodes each):
+
+| iter | 50 | 100 | 150 | 199 |
+| --- | ---: | ---: | ---: | ---: |
+| interior `(0.6,0.25,0.15)` success | 1.000 | **0.219** | not run (rule stopped) | |
+| interior `ev_success` | −0.040 | −0.068 | −0.417 | −0.281 |
+| control `(1,0,0)` success | 0.688 | 0.609 | **1.000** | 0.969 |
+| control `ev_success` | −0.043 | +0.026 | −0.315 | −0.292 |
+
+The interior-λ collapse is unchanged (`1.000 → 0.219` at iter 100) and `ev_success` ends at
+`−0.281`, statistically indistinguishable from the ungated `−0.284` (§27.20). Making the 5 cm
+gate cost `50` units over the last 2 s did **not** make the success head learnable at this
+batch size, so "the soft kernel starves the success critic" is rejected as the cause. The
+success-only control is the one setting that does not stay collapsed, but it oscillates
+(`0.688 → 0.609 → 1.000 → 0.969`), so even there the critic is not tracking stably.
+
+**D2 — λ direction: rejected.** Rule: `|Δsmooth| > 13` or `|Δenergy| > 1` vs oracle **while
+success stays within `0.02`**. Held-out seeds 50–57 (128 paired episodes):
+
+| policy | success [95% CI] | `R_energy` | `R_smooth` |
+| --- | ---: | ---: | ---: |
+| oracle BC | 0.984 [0.961, 1.000] | −267.23 | −234.93 |
+| interior `(0.6,0.25,0.15)` @50 | 0.961 [0.929, 0.992] | −252.32 | −242.02 |
+| control `(1,0,0)` @150 | 0.953 [0.914, 0.984] | −251.76 | −253.62 |
+
+Paired deltas (n=128):
+
+| contrast | success | `R_energy` | `R_smooth` |
+| --- | ---: | ---: | ---: |
+| interior − oracle | −0.023 [−0.055, +0.000] | +14.92 [+13.80, +16.03] | −7.09 [−8.04, −6.05] |
+| control − oracle | −0.031 [−0.062, −0.008] | +15.47 [+14.15, +16.87] | −18.69 [−19.67, −17.72] |
+| interior − control | −0.008 [−0.023, +0.000] | +0.55 [−0.08, +1.22] | −11.61 [−12.62, −10.60] |
+
+Both learned points pay `0.023–0.031` success against the oracle, outside the `0.02` tolerance,
+so D2 fails by its own conjunction. More decisively, the **success-only control is
+indistinguishable from the interior point on energy** (`+0.55 [−0.08, +1.22]`, CI covers zero)
+and *worse* on smoothness (`−11.6`): λ does not order either non-success axis. Successful
+objectives remain un-ordered, not merely noisy.
+
+**Verdict (pre-registered rule 1).** Both D1 and D2 fail → the weak-success-signal explanation
+is rejected and **CPU-scale residual finetuning stops**; this is recorded as a negative result,
+not as a Pareto point, and no hypervolume/ideal/nadir is computed. Four independent knobs have
+now been falsified at this scale: objective definition (E1→E2, §27.15), residual magnitude
+(`0.5 → 0.006`, §27.18/§27.20), the success gate (§27.22), and λ (interior vs control, above).
+The common factor is the 8 env × 24 step = 192-transition update with three critic heads: the
+only run whose success survives (λ=(1,0,0)) is also the only one that stops asking the critic
+to trade heads. The remaining CPU-viable option is a staged curriculum (success head only, then
+unfreeze energy/smooth), which is *not* pre-registered here; the plan's primary route stays
+GPU-scale training from scratch (decision (a) in the 2026-12-05 snapshot). Either way, no
+front claim until a λ change moves the objectives beyond the §27.19 noise band on ≥2 training
+seeds.
