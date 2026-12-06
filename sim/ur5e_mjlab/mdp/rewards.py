@@ -41,6 +41,9 @@ def r_success(
   collision_weight: float = 0.0,
   sensor_name: str = "self_collision",
   force_threshold: float = 5.0,
+  gate_threshold: float | None = None,
+  gate_penalty: float = 0.0,
+  gate_window_steps: int = 0,
 ) -> torch.Tensor:
   """Reaching reward: coarse+fine Gaussian kernels plus a dense distance term.
 
@@ -57,6 +60,17 @@ def r_success(
   component: `reward -= collision_weight * r_self_collision(...)`. The MORL
   env uses this so the reward vector still has exactly three terms and
   `sum(vector) == reward_buf` (README §27.6).
+
+  `gate_threshold`/`gate_penalty` align the dense kernel with the binary
+  success gate used for evaluation: every step with `||p_ee - p_target|| >
+  gate_threshold` loses `gate_penalty`. Without it a policy can trade a few
+  centimetres of terminal accuracy for energy, because the kernel still pays
+  ~`0.88` at 5 cm versus `0.98` at 2 cm (README §27.16, §27.18).
+
+  `gate_window_steps > 0` charges that penalty only over the final
+  `gate_window_steps` steps of the episode, matching `success_mode="final"`.
+  Charging it over the whole episode would also penalize time-to-reach,
+  which is a speed axis, not a terminal-accuracy axis.
 
   Defaults leave the original pure-kernel behaviour unchanged for existing
   configs.
@@ -76,6 +90,13 @@ def r_success(
     reward = reward - collision_weight * r_self_collision(
       env, sensor_name, force_threshold
     )
+  if gate_threshold is not None and gate_penalty:
+    outside = (torch.sqrt(squared_error) > gate_threshold).float()
+    if gate_window_steps:
+      # `episode_length_buf` is the number of steps completed in the episode.
+      remaining = env.max_episode_length - env.episode_length_buf
+      outside = outside * (remaining <= gate_window_steps).float()
+    reward = reward - gate_penalty * outside
   return reward
 
 

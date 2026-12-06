@@ -44,6 +44,9 @@ def _evaluate(
   device: str,
   residual_max_delta: float | None = None,
   action_noise_std: float = 0.0,
+  success_gate_penalty: float = 0.0,
+  success_gate_threshold: float = 0.05,
+  success_gate_window_steps: int = 0,
 ) -> list[dict]:
   rows: list[dict] = []
   for seed in seeds:
@@ -52,6 +55,9 @@ def _evaluate(
       play=True,
       action_rate_limit_rad_s=cap,
       success_mode="final",
+      success_gate_penalty=success_gate_penalty,
+      success_gate_threshold=success_gate_threshold,
+      success_gate_window_steps=success_gate_window_steps,
       episode_length_s=episode_length_s,
     )
     env = ManagerBasedRlEnv(cfg=cfg, device=device)
@@ -124,6 +130,8 @@ def _evaluate(
         "cap_rad_s": cap,
         "episode_length_s": episode_length_s,
         "action_noise_std": action_noise_std,
+        "success_gate_penalty": success_gate_penalty,
+        "success_gate_window_steps": success_gate_window_steps,
         "seed": seed,
         "env": i,
         "steps_recorded": len(speeds),
@@ -164,6 +172,27 @@ def main() -> None:
     metavar="RAD",
     help="Add seeded Gaussian noise to the deterministic action mean (control).",
   )
+  ap.add_argument(
+    "--success-gate-penalty",
+    type=float,
+    default=0.0,
+    metavar="P",
+    help="Subtract P per step outside the success gate (match the training env).",
+  )
+  ap.add_argument(
+    "--success-gate-threshold",
+    type=float,
+    default=0.05,
+    metavar="M",
+    help="Distance in metres defining the success gate.",
+  )
+  ap.add_argument(
+    "--success-gate-window-steps",
+    type=int,
+    default=0,
+    metavar="N",
+    help="Charge the gate penalty only over the last N steps (0 = whole episode).",
+  )
   ap.add_argument("--json-out", type=Path, required=True)
   args = ap.parse_args()
 
@@ -190,6 +219,9 @@ def main() -> None:
         args.device,
         args.residual_max_delta,
         args.action_noise_std,
+        args.success_gate_penalty,
+        args.success_gate_threshold,
+        args.success_gate_window_steps,
       )
       rows.extend(part)
       # Persist after every (length, cap) so a restart keeps completed cells.

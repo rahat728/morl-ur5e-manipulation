@@ -52,6 +52,7 @@ MORL_REWARD_WEIGHTS: dict[str, float] = {
 SUCCESS_STD = 0.5
 SUCCESS_STD_FINE = 0.1
 SUCCESS_DISTANCE_WEIGHT = 0.1
+SUCCESS_GATE_THRESHOLD = 0.05
 SELF_COLLISION_WEIGHT = 0.5
 
 PREFERENCE_OBS_DIM = 3
@@ -73,6 +74,9 @@ def make_morl_env_cfg(
   smooth_objective: str = "acceleration",
   energy_force_scale: float | tuple[float, ...] = UR5E_ACTUATOR_FORCE_LIMITS,
   smooth_scale: float = 1.0,
+  success_gate_penalty: float = 0.0,
+  success_gate_threshold: float = SUCCESS_GATE_THRESHOLD,
+  success_gate_window_steps: int = 0,
 ):
   """Three-objective env with fixed rescaling and safety folded into success.
 
@@ -85,6 +89,12 @@ def make_morl_env_cfg(
   actor and critic observations (24 → 27). `fixed_lambda` pins `λ` instead,
   for evaluation or fixed-preference training. `fixed_target` pins the reach
   target across episodes (evaluation comparisons).
+
+  `success_gate_penalty > 0` subtracts that amount from the success component
+  on every step outside `success_gate_threshold`, making the binary evaluation
+  gate unprofitable to cross (README §27.21). `success_gate_window_steps > 0`
+  restricts that penalty to the last N steps of the episode so it measures
+  terminal accuracy rather than speed.
   """
   cfg = make_ur5e_reaching_env_cfg(
     num_envs=num_envs,
@@ -117,6 +127,9 @@ def make_morl_env_cfg(
     collision_weight=SELF_COLLISION_WEIGHT,
     sensor_name=SELF_COLLISION_SENSOR,
     force_threshold=5.0,
+    gate_threshold=success_gate_threshold,
+    gate_penalty=success_gate_penalty,
+    gate_window_steps=success_gate_window_steps,
   )
 
   for name, weight in MORL_REWARD_WEIGHTS.items():

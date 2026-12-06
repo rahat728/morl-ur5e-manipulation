@@ -104,6 +104,27 @@ def main() -> None:
     help="Episode success criterion: ever/ final/ dwell (default: final).",
   )
   ap.add_argument("--success-dwell-steps", type=int, default=20)
+  ap.add_argument(
+    "--success-gate-penalty",
+    type=float,
+    default=0.0,
+    metavar="P",
+    help="Subtract P per step outside the success gate (0 = E2 kernel only).",
+  )
+  ap.add_argument(
+    "--success-gate-threshold",
+    type=float,
+    default=0.05,
+    metavar="M",
+    help="Distance in metres defining the success gate.",
+  )
+  ap.add_argument(
+    "--success-gate-window-steps",
+    type=int,
+    default=0,
+    metavar="N",
+    help="Charge the gate penalty only over the last N steps (0 = whole episode).",
+  )
   ap.add_argument("--iterations", type=int, default=100)
   ap.add_argument("--num-envs", type=int, default=8)
   ap.add_argument("--steps-per-env", type=int, default=24)
@@ -203,6 +224,9 @@ def main() -> None:
       action_rate_limit_rad_s=args.action_rate_limit,
       success_mode=args.success_mode,
       success_dwell_steps=args.success_dwell_steps,
+      success_gate_penalty=args.success_gate_penalty,
+      success_gate_threshold=args.success_gate_threshold,
+      success_gate_window_steps=args.success_gate_window_steps,
       **env_kwargs,
     ),
     device=args.device,
@@ -287,6 +311,11 @@ def main() -> None:
   print(f"Fixed lambda:    {weights.tolist()}")
   print(f"Action cap:      {args.action_rate_limit} rad/s")
   print(f"Success mode:    {args.success_mode} (dwell={args.success_dwell_steps})")
+  print(
+    f"Success gate:    {args.success_gate_threshold} m,"
+    f" penalty={args.success_gate_penalty}"
+    f" (window={args.success_gate_window_steps} steps)"
+  )
   print(f"Log dir:         {log_dir}")
   print(f"Device:          {args.device}  envs: {args.num_envs}")
 

@@ -1728,3 +1728,68 @@ The collapse is gone: success stays `1.000` through iteration 199. But the selec
 Paired delta (v2 − oracle, n=128): success `+0.000 [+0.000,+0.000]`, energy `+0.257 [+0.241,+0.276]`, smooth `−0.140 [−0.156,−0.125]` — effectively zero (far smaller than the noise control's `−13.1` smoothness shift).
 
 **Reading.** The tight bound is a stability fix but not a preference-optimization fix: it prevents the collapse and also prevents the residual from moving objectives at all. This rules out "loose bound caused collapse" as the complete explanation (the measured v1 shift was already ~one cap step) and confirms the v2 pilot's stop condition: do not replicate seeds 43/44 at `RAD=0.006`. The pre-specified fallback is `RAD=0.012` (one more step of authority), but given §27.18–§27.19 (critic `EV_success≈-0.015`, soft 5 cm gate, objective shifts within noise magnitude) the more likely blocker is the success signal/gate mismatch rather than residual magnitude. The next defensible experiment is either `RAD=0.012` as the single pre-specified follow-up, or a gate-aligned success term / stronger success critic — not another λ sweep. No Pareto/hypervolume claim.
+
+### 27.21 Gate-aligned success term and the v3 pre-registration (2026-12-07)
+
+**Diagnosis carried forward.** §27.18–§27.20 leave three facts: (i) the interior-λ trajectories
+collapse between iters 50 and 100 while the learned residual moves by only ≈one `0.006 rad`
+rate-limiter step; (ii) the tight `RAD=0.006` bound removes the collapse but also freezes the
+objectives, so the selected point is the oracle; (iii) `explained_variance_success ≈ −0.015`
+and the λ=(1,0,0) control reaches `R_energy=−303.31`, better than every interior point. Taken
+together, the training signal for *success* is near-noise, so `success` cannot discipline the
+policy as the λ ordering assumes. The 5 cm gate is what evaluation rewards, but the dense
+kernel still pays `0.88/step` at 5 cm versus `0.98/step` at 2 cm, i.e. leaving the gate costs
+≈10% of one component — small compared with the energy/smooth budget the policy is also
+optimising. The mismatch is between the *evaluated* gate and the *trained* kernel.
+
+**Change.** `mdp.rewards.r_success` gains `gate_threshold`, `gate_penalty`, `gate_window_steps`:
+every step with `||p_ee − p_target|| > gate_threshold` inside the final `gate_window_steps`
+steps loses `gate_penalty` from the success component. Exposure is
+`--success-gate-penalty P`, `--success-gate-threshold M`, `--success-gate-window-steps N` in
+both `train_morl.py` and `evaluate_bc_sweep.py`; defaults are `0 / 0.05 / 0` (exactly E2).
+`success_gate_window_steps` matters: charging the penalty over the whole episode would also
+reward a faster reach, i.e. a speed axis, not the terminal-accuracy axis under test.
+
+**Why the oracle stays comparable.** With `N=100` of 500 steps the window is the last 2 s, where
+the oracle BC is already inside the gate, so its success return is unchanged; the penalty only
+moves policies that are *outside* the gate at the end. Cross-policy deltas therefore keep the
+same meaning as in §27.14–§27.20, and the change cannot by itself manufacture a λ trade-off.
+
+**Pre-registered v3 pilot (written before running).** One training seed (42), two λ settings,
+everything else identical to §27.16/§27.20 (`RAD=0.5`, 20 critic warmup iters, fixed schedule,
+lr `1e-5`, frozen std, 8 envs × 24 steps, 200 iters, cap 0.3, T=10 s):
+
+| knob | value |
+| --- | --- |
+| `--success-gate-penalty` | `0.5` |
+| `--success-gate-threshold` | `0.05` m (unchanged) |
+| `--success-gate-window-steps` | `100` (last 2 s of 10 s) |
+| λ settings | `(0.6, 0.25, 0.15)` and `(1, 0, 0)` |
+| checkpoint rule | unchanged: eval iters 50/100/150/199 on seeds 42–45 (64 eps), first `success ≥ 0.90`, stop at first later drop `< 0.90` |
+| final claims | held-out seeds 50–57 (128 eps), training seed as the unit of analysis |
+
+`P=0.5` is 100× the `0.1·d` distance term at the gate boundary (`0.005`) and caps a fully
+failing policy's success return at `−50` over the window, i.e. it exceeds the largest observed
+interior energy gain (`+39.0`) but stays below a whole-episode energy return (`≈270`). That is
+the smallest round number that makes gate failure dominate the λ-weighted objective at
+`λ_success = 0.6` (`0.6 × 50 = 30` vs `0.25 × 39 ≈ 10`).
+
+**Pre-registered decision rules.**
+
+1. *Mechanism (D1):* the gate run must keep `success ≥ 0.90` at **all four** checkpoints for
+   seed 42 (collapse removed, as in §27.20) **and** end with
+   `explained_variance_success > 0.3` at iteration 199. If either fails, the
+   "success signal too weak" explanation is rejected and CPU-scale residual finetuning stops;
+   the result is written up as a negative result.
+2. *λ direction (D2):* the pilot only counts as a λ-direction signal if, at the selected
+   checkpoint, the paired 128-episode holdout gives `|Δ smooth| > 13` **or**
+   `|Δ energy| > 1` versus the oracle while success stays within `0.02`. Those thresholds are
+   the §27.19 noise-control band.
+3. If D1 passes and D2 fails, the single follow-up is `RAD=0.012` **combined with** the gate
+   (one run, seed 42, same λ pair) — not a λ grid and not a separate RAD sweep.
+4. No Pareto, ideal/nadir, or hypervolume claim under any outcome of this pilot.
+
+**Test coverage.** `tests/test_objective_variants.py` asserts (a) the gate defaults are off
+(`penalty=0`, `threshold=0.05`), (b) the penalty applies only outside the threshold and is
+exactly `P` at that point, and (c) `gate_window_steps` disables the penalty early in the episode
+and enables it inside the terminal window. Full suite: `45 passed`.

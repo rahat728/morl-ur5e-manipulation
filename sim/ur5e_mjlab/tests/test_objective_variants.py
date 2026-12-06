@@ -14,6 +14,7 @@ from mjlab.managers.scene_entity_config import SceneEntityCfg
 
 import mdp as ur5e_mdp
 from morl import MORL_REWARD_SCALES, MoVecEnvWrapper, make_morl_env_cfg
+from reaching_env_cfg import COMMAND_NAME, EE_SITE
 from ur5e_constants import UR5E_ACTUATOR_FORCE_LIMITS
 
 
@@ -112,3 +113,85 @@ def test_unknown_variant_rejected() -> None:
     make_morl_env_cfg(1, energy_objective="nope")
   with pytest.raises(ValueError):
     make_morl_env_cfg(1, smooth_objective="nope")
+
+
+def test_success_gate_penalty_is_wired_off_by_default() -> None:
+  default = make_morl_env_cfg(1)
+  assert default.rewards["success"].params["gate_penalty"] == 0.0
+  assert default.rewards["success"].params["gate_threshold"] == 0.05
+
+  gated = make_morl_env_cfg(1, success_gate_penalty=0.5, success_gate_threshold=0.04)
+  params = gated.rewards["success"].params
+  assert params["gate_penalty"] == 0.5
+  assert params["gate_threshold"] == 0.04
+
+
+def test_success_gate_penalty_only_outside_the_gate() -> None:
+  env = ManagerBasedRlEnv(
+    cfg=make_morl_env_cfg(1, action_rate_limit_rad_s=0.6), device="cpu"
+  )
+  vec = MoVecEnvWrapper(env)
+  try:
+    env.seed(42)
+    vec.reset()
+    vec.step(torch.zeros(env.num_envs, env.action_manager.total_action_dim))
+    robot = env.scene["robot"]
+    ee = robot.data.site_pos_w[:, robot.find_sites(EE_SITE)[0]].squeeze(1)
+    command = env.command_manager.get_term(COMMAND_NAME)
+    kwargs = dict(
+      command_name=COMMAND_NAME,
+      std=0.5,
+      std_fine=0.1,
+      distance_weight=0.1,
+      asset_cfg=SceneEntityCfg("robot", site_names=(EE_SITE,)),
+      gate_threshold=0.05,
+      gate_penalty=0.5,
+    )
+    command.target_pos = ee + torch.tensor([[0.02, 0.0, 0.0]])
+    inside = ur5e_mdp.r_success(env, **kwargs)
+    inside_ungated = ur5e_mdp.r_success(env, **dict(kwargs, gate_penalty=0.0))
+    command.target_pos = ee + torch.tensor([[0.10, 0.0, 0.0]])
+    outside = ur5e_mdp.r_success(env, **kwargs)
+    outside_ungated = ur5e_mdp.r_success(env, **dict(kwargs, gate_penalty=0.0))
+    torch.testing.assert_close(inside, inside_ungated)
+    torch.testing.assert_close(outside, outside_ungated - 0.5)
+  finally:
+    vec.close()
+
+
+def test_success_gate_window_limits_penalty_to_terminal_steps() -> None:
+  env = ManagerBasedRlEnv(
+    cfg=make_morl_env_cfg(1, action_rate_limit_rad_s=0.6), device="cpu"
+  )
+  vec = MoVecEnvWrapper(env)
+  try:
+    env.seed(42)
+    vec.reset()
+    vec.step(torch.zeros(env.num_envs, env.action_manager.total_action_dim))
+    robot = env.scene["robot"]
+    ee = robot.data.site_pos_w[:, robot.find_sites(EE_SITE)[0]].squeeze(1)
+    command = env.command_manager.get_term(COMMAND_NAME)
+    command.target_pos = ee + torch.tensor([[0.10, 0.0, 0.0]])
+    kwargs = dict(
+      command_name=COMMAND_NAME,
+      std=0.5,
+      std_fine=0.1,
+      distance_weight=0.1,
+      asset_cfg=SceneEntityCfg("robot", site_names=(EE_SITE,)),
+      gate_threshold=0.05,
+      gate_penalty=0.5,
+      gate_window_steps=10,
+    )
+    ungated = ur5e_mdp.r_success(env, **dict(kwargs, gate_penalty=0.0))
+
+    # Early in the episode the window is not active: no gate penalty.
+    env.episode_length_buf[:] = 1
+    torch.testing.assert_close(ur5e_mdp.r_success(env, **kwargs), ungated)
+
+    # Inside the final window the penalty applies.
+    env.episode_length_buf[:] = env.max_episode_length - 1
+    torch.testing.assert_close(
+      ur5e_mdp.r_success(env, **kwargs), ungated - 0.5
+    )
+  finally:
+    vec.close()
