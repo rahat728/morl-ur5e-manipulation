@@ -13,6 +13,12 @@ export const metadata: Metadata = {
   },
   description:
     "A visual, data-driven record of state-based multi-objective reinforcement learning on a UR5e: the reaching benchmark, the training pipeline, and four rejected hypotheses.",
+  authors: [
+    {
+      name: "Rahat",
+      url: "mailto:rahat728@gmail.com",
+    },
+  ],
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

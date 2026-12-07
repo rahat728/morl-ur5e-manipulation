@@ -25,7 +25,7 @@ export default function OverviewPage() {
       <div className="byline">
         <span>State-based MORL</span>
         <span>UR5e · MuJoCo</span>
-        <span>Rahat</span>
+        <span>Rahat · Dept. of Mechatronics Engineering, KUET</span>
         <span>CPU-only · 8 envs</span>
       </div>
 
@@ -46,7 +46,13 @@ export default function OverviewPage() {
         </p>
         <p className="meta">
           <a href="https://github.com/rahat728/morl-ur5e-manipulation">Repository</a> ·
-          data {site.meta.generated_at} at commit <code>{site.meta.commit}</code>
+          data {site.meta.generated_at} at commit <code>{site.meta.commit}</code> ·{" "}
+          <a href="mailto:rahat728@gmail.com">rahat728@gmail.com</a>
+        </p>
+        <p className="meta">
+          Public artefacts: source and generated data. Raw evaluation logs and trained
+          checkpoints are local only — see{" "}
+          <Link href="/glossary#reproduce">reproducibility</Link>.
         </p>
       </div>
 

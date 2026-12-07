@@ -16,6 +16,10 @@ export default function Footer() {
             Data generated {site.meta.generated_at} from commit{" "}
             <span className="mono">{site.meta.commit}</span>.
           </p>
+          <p style={{ margin: "8px 0 0" }}>
+            Rahat · Dept. of Mechatronics Engineering, KUET ·{" "}
+            <a href="mailto:rahat728@gmail.com">rahat728@gmail.com</a>
+          </p>
         </div>
         <div>
           <div className="footer-title">Source</div>
