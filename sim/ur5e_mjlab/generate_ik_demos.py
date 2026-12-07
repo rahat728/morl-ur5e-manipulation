@@ -88,6 +88,7 @@ class IkSolver:
     damping: float,
     posture_gain: float,
     max_step: float,
+    posture_ref: np.ndarray | None = None,
   ) -> tuple[np.ndarray, float, int]:
     q = np.clip(q_init.copy(), self.q_min, self.q_max)
     jac = np.zeros((3, self.model.nv))
@@ -111,7 +112,8 @@ class IkSolver:
         # configurations without moving the end effector at the solution.
         pinv = jac.T @ np.linalg.inv(hessian)
         nullspace = np.eye(self.nq) - pinv @ jac
-        step += posture_gain * (nullspace @ (self.q_home - q))
+        ref = self.q_home if posture_ref is None else posture_ref
+        step += posture_gain * (nullspace @ (ref - q))
 
       step = np.clip(step, -max_step, max_step)
       q = np.clip(q + step, self.q_min, self.q_max)
