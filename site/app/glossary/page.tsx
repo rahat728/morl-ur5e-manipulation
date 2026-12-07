@@ -1,4 +1,4 @@
-import { PageHead, Section } from "../../components/ui";
+import { Callout, PageHead, Section } from "../../components/ui";
 import { minus, site } from "../../lib/data";
 import type { Metadata } from "next";
 
@@ -136,6 +136,21 @@ export default function GlossaryPage() {
         title="Reproduce the site"
         intro="The site is generated from the evaluation logs, not hand-maintained. Figures and tables update when the JSONs do."
       >
+
+        <Callout tone="neutral" label="Artefacts" title="What is public, and what is not">
+          <p>
+            The public repository includes the source code, the generated evaluation
+            data and the figures used in this research record. Raw evaluation logs and
+            trained checkpoints are currently retained locally and are not included in
+            the public repository.
+          </p>
+          <p>
+            The published analysis can therefore be inspected using the available
+            generated data, but independently regenerating every reported result from
+            the original training runs is not currently possible from the public
+            artefacts alone.
+          </p>
+        </Callout>
         <div className="grid two">
           <div className="card">
             <h3>1 · Regenerate data and figures</h3>

@@ -12,7 +12,7 @@ export default function OverviewPage() {
   return (
     <>
       <PageHead
-        kicker="A four-month study · December 2026"
+        kicker="A four-month research programme · Initial experimental results · December 2026"
         title="A UR5e that reaches, and the multi-objective policy that does not (yet)."
         lead={
           <>
@@ -25,7 +25,7 @@ export default function OverviewPage() {
       <div className="byline">
         <span>State-based MORL</span>
         <span>UR5e · MuJoCo</span>
-        <span>Rahat · December 2026</span>
+        <span>Rahat</span>
         <span>CPU-only · 8 envs</span>
       </div>
 

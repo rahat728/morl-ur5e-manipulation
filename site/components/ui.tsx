@@ -15,7 +15,9 @@ export function PageHead({
 }) {
   return (
     <header className="page-head">
-      <div className="kicker">{kicker}</div>
+      <div className="kicker">
+        <span>{kicker}</span>
+      </div>
       <h1>{title}</h1>
       <p className="lead">{lead}</p>
       {children}
