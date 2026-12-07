@@ -16,11 +16,8 @@ export default function OverviewPage() {
         title="A UR5e that reaches, and the multi-objective policy that does not (yet)."
         lead={
           <>
-            A simulated UR5e arm has to reach a target while three goals compete:
-            arrive (success), spend less effort (energy), and move smoothly
-            (smoothness). Reaching was learned. Trading the three off was not, at the
-            scale this machine could run. This site reports both, and every number on
-            it is generated from the evaluation logs rather than typed into the prose.
+            Can an arm learn to trade off arriving quickly, spending less effort, and
+            moving smoothly — instead of only reaching?
           </>
         }
       />
@@ -34,18 +31,11 @@ export default function OverviewPage() {
 
       <div className="abstract">
         <p>
-          <b>What this is.</b> A record of a four-month study in multi-objective
-          reinforcement learning for manipulation. Every policy here observes joint
-          state, not pixels: the vision stage (DP3 point clouds) is planned but not
-          implemented, so nothing on this site is a vision result.
-        </p>
-        <p>
-          <b>What was found.</b> Reaching works — {pct(oracle.success)} held-out success
-          at the 5 cm gate. The multi-objective policy does not: it peaks at update 50
-          and collapses by update 100, its success critic never learns a usable signal,
-          and changing the preference weight <i>λ</i> does not move the objectives
-          beyond the noise band. No Pareto front is claimed; the measurements behind
-          that are on the <Link href="/falsifications">findings page</Link>.
+          This site is the record of trying that on a simulated UR5e, state-based
+          rather than vision, from scripted demonstrations to a policy that should
+          follow a stated preference. Reaching was learned; the trade-off was not, at
+          the scale available here. The four assumptions that broke, with the
+          measurement behind each, are set out below.
         </p>
         <p>
           <b>Who it is for.</b> Two minutes: the three claims below. Checking a claim:{" "}
