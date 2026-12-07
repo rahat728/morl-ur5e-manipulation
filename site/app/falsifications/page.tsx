@@ -32,7 +32,7 @@ export default function FalsificationsPage() {
   return (
     <>
       <PageHead
-        kicker="04 · Falsifications"
+        kicker="02 · Findings"
         title="Four hypotheses were tested. All four were rejected."
         lead={
           <>

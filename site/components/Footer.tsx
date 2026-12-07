@@ -36,7 +36,7 @@ export default function Footer() {
               4-month plan
             </a>
             <br />
-            <Link href="/timeline">Lab notebook</Link>
+            <Link href="/timeline">Record</Link>
             <br />
             <Link href="/glossary">Glossary</Link>
           </p>

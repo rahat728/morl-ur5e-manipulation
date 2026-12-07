@@ -6,10 +6,12 @@ import { usePathname } from "next/navigation";
 const LINKS = [
   { href: "/", label: "Overview" },
   { href: "/task", label: "The task" },
-  { href: "/pipeline", label: "How it works" },
-  { href: "/falsifications", label: "What failed" },
-  { href: "/gallery", label: "Watch it" },
+  { href: "/falsifications", label: "Findings" },
   { href: "/evidence", label: "Evidence" },
+  { href: "/pipeline", label: "Method" },
+  { href: "/timeline", label: "Record" },
+  { href: "/gallery", label: "Rollouts" },
+  { href: "/glossary", label: "Glossary" },
 ];
 
 export default function Nav() {

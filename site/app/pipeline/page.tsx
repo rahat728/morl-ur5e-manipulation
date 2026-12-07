@@ -20,7 +20,7 @@ const EVAL_CMD = `PYTHONPATH=. uv run --with mjlab python evaluate_bc_sweep.py \
   --json-out results/holdout128.json`;
 
 export const metadata: Metadata = {
-  title: "How it works",
+  title: "Method",
   description:
     "From scripted IK demonstrations to behaviour cloning, a bounded residual actor, three-head PPO and a pre-registered checkpoint rule.",
 };
@@ -34,7 +34,7 @@ export default function PipelinePage() {
   return (
     <>
       <PageHead
-        kicker="02 · How it works"
+        kicker="04 · Method"
         title="Scripted demonstrations, a bounded residual, three critics and a rule fixed in advance."
         lead={
           <>

@@ -12,23 +12,51 @@ export default function OverviewPage() {
   return (
     <>
       <PageHead
-        kicker="Experiment record · December 2026"
+        kicker="A four-month study · December 2026"
         title="A UR5e that reaches, and the multi-objective policy that does not (yet)."
         lead={
           <>
-            This site documents a four-month study of vision-guided multi-objective
-            reinforcement learning for a UR5e arm: what was built, what was measured,
-            and which claims the evidence does not support. Every number on these
-            pages is generated from the evaluation logs in the repository.
+            A simulated UR5e arm has to reach a target while three goals compete:
+            arrive (success), spend less effort (energy), and move smoothly
+            (smoothness). Reaching was learned. Trading the three off was not, at the
+            scale this machine could run. This site reports both, and every number on
+            it is generated from the evaluation logs rather than typed into the prose.
           </>
         }
       />
 
       <div className="byline">
-        <span>Vision-guided MORL</span>
+        <span>State-based MORL</span>
         <span>UR5e · MuJoCo</span>
+        <span>Rahat · December 2026</span>
         <span>CPU-only · 8 envs</span>
-        <span>Data {site.meta.generated_at}</span>
+      </div>
+
+      <div className="abstract">
+        <p>
+          <b>What this is.</b> A record of a four-month study in multi-objective
+          reinforcement learning for manipulation. Every policy here observes joint
+          state, not pixels: the vision stage (DP3 point clouds) is planned but not
+          implemented, so nothing on this site is a vision result.
+        </p>
+        <p>
+          <b>What was found.</b> Reaching works — {pct(oracle.success)} held-out success
+          at the 5 cm gate. The multi-objective policy does not: it peaks at update 50
+          and collapses by update 100, its success critic never learns a usable signal,
+          and changing the preference weight <i>λ</i> does not move the objectives
+          beyond the noise band. No Pareto front is claimed; the measurements behind
+          that are on the <Link href="/falsifications">findings page</Link>.
+        </p>
+        <p>
+          <b>Who it is for.</b> Two minutes: the three claims below. Checking a claim:{" "}
+          <Link href="/evidence">Evidence</Link>. Rebuilding it:{" "}
+          <Link href="/pipeline">Method</Link> and{" "}
+          <Link href="/glossary">Glossary &amp; reproduction</Link>.
+        </p>
+        <p className="meta">
+          <a href="https://github.com/rahat728/morl-ur5e-manipulation">Repository</a> ·
+          data {site.meta.generated_at} at commit <code>{site.meta.commit}</code>
+        </p>
       </div>
 
       <div className="grid three" style={{ marginTop: 30 }}>
@@ -71,13 +99,13 @@ export default function OverviewPage() {
           source={`${oracleVideo.video} · one episode, not an aggregate`}
         />
         <div className="hero-note card flat">
-          <h3>How to read this site</h3>
+          <h3>What you are watching</h3>
           <p>
-            <b>Task</b> explains the robot, the 10-second episode and what “success”
-            means. <b>How it works</b> is the pipeline from scripted demonstrations to
-            a residual policy. <b>Timeline</b> is every experiment in order.{" "}
-            <b>Falsifications</b> is the four hypotheses that were tested and rejected.{" "}
-            <b>Evidence</b> has the tables with confidence intervals.
+            One episode is illustrative, not evidence: it shows the behaviour-cloned
+            controller doing the reaching task, which is the part of this study that
+            works. The four rejected hypotheses are on{" "}
+            <Link href="/falsifications">Findings</Link>; the distributions behind them
+            are on <Link href="/evidence">Evidence</Link>.
           </p>
           <p>
             The two reference results are the oracle (<b>{pct(oracle.success)}</b>{" "}
