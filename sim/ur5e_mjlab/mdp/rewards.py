@@ -59,13 +59,13 @@ def r_success(
   `collision_weight > 0` folds the self-collision penalty into the success
   component: `reward -= collision_weight * r_self_collision(...)`. The MORL
   env uses this so the reward vector still has exactly three terms and
-  `sum(vector) == reward_buf` (README §27.6).
+  `sum(vector) == reward_buf` (docs/RECORD.md §27.6).
 
   `gate_threshold`/`gate_penalty` align the dense kernel with the binary
   success gate used for evaluation: every step with `||p_ee - p_target|| >
   gate_threshold` loses `gate_penalty`. Without it a policy can trade a few
   centimetres of terminal accuracy for energy, because the kernel still pays
-  ~`0.88` at 5 cm versus `0.98` at 2 cm (README §27.16, §27.18).
+  ~`0.88` at 5 cm versus `0.98` at 2 cm (docs/RECORD.md §27.16, §27.18).
 
   `gate_window_steps > 0` charges that penalty only over the final
   `gate_window_steps` steps of the episode, matching `success_mode="final"`.

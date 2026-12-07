@@ -2,7 +2,7 @@
 
 The BC policy was trained without a preference vector, so its first layer is
 `[128, 24]`. Preference-conditioned MORL appends λ as the **last three**
-observation dimensions (README §27.2/§27.5). This script widens the first
+observation dimensions (docs/RECORD.md §27.2/§27.5). This script widens the first
 layer to `[128, 27]` and fills the three new columns with zeros, so the
 converted actor is behaviourally identical at step 0.
 

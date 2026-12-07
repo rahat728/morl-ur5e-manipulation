@@ -33,7 +33,9 @@ MUJOCO_LOG.TXT
 # Personal planning notes (kept out of the public repo)
 4-month-plan.md
 12-month-plan.md
-# Next.js site: source is committed, build output is not.
+# Next.js site: source and generated data are committed, build output is not.
+# CI builds and deploys site/out on push; there is no committed build to keep in sync.
 site/node_modules/
 site/.next/
 site/out/
+docs/site/

@@ -2,7 +2,7 @@
 
 The env keeps exactly the three MOMDP reward terms so
 `get_reward_vector(env).sum(-1) == env.reward_buf` still holds. Fixed
-per-objective scales are applied as reward-term **weights** (README §27.6),
+per-objective scales are applied as reward-term **weights** (docs/RECORD.md §27.6),
 and the self-collision penalty is folded into the success component.
 `make_morl_env_cfg(preference=True)` adds the `PreferenceCommand` λ term and
 `make_morl_runner` enables fixed weights, per-sample λ, and/or PCGrad.
@@ -32,7 +32,7 @@ from reaching_env_cfg import (
 from ur5e_constants import UR5E_ACTUATOR_FORCE_LIMITS
 
 # Fixed constants measured once from the BC policy over full 300-step
-# episodes under the 0.6 rad/s cap (README §27.6 / §27.13). E2 raw per-step
+# episodes under the 0.6 rad/s cap (docs/RECORD.md §27.6 / §27.13). E2 raw per-step
 # magnitudes with per-joint normalized force-squared energy and measured
 # joint-acceleration smoothness:
 #   success 0.624, energy -0.030, smooth -48.4 (cap 0.3 / 10 s BC)
@@ -92,7 +92,7 @@ def make_morl_env_cfg(
 
   `success_gate_penalty > 0` subtracts that amount from the success component
   on every step outside `success_gate_threshold`, making the binary evaluation
-  gate unprofitable to cross (README §27.21). `success_gate_window_steps > 0`
+  gate unprofitable to cross (docs/RECORD.md §27.21). `success_gate_window_steps > 0`
   restricts that penalty to the last N steps of the episode so it measures
   terminal accuracy rather than speed.
   """

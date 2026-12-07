@@ -23,7 +23,7 @@ Run from `sim/ur5e_mjlab/`:
         --bc-checkpoint .../model_0_lambda.pt --iterations 100 \
         --num-envs 2048 --device cuda:0
 
-Add `--pcgrad` to project conflicting per-head actor gradients (README §27.4);
+Add `--pcgrad` to project conflicting per-head actor gradients (docs/RECORD.md §27.4);
 `--pcgrad-full` removes the task/penalty priority mask.
 
 For stability on narrow BC basins, `--residual-max-delta RAD` rebuilds the
@@ -83,7 +83,7 @@ def main() -> None:
   ap.add_argument(
     "--pcgrad",
     action="store_true",
-    help="Project per-head actor gradients and sum (README §27.4).",
+    help="Project per-head actor gradients and sum (docs/RECORD.md §27.4).",
   )
   ap.add_argument(
     "--pcgrad-full",

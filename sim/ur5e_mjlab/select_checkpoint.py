@@ -1,6 +1,6 @@
 """Apply the pre-registered checkpoint-selection rule.
 
-The rule was fixed before the interior-lambda runs (README section 27.15):
+The rule was fixed before the interior-lambda runs (docs/RECORD.md §27.15):
 
 1. Evaluate every saved checkpoint (50, 100, 150, 199 iterations) on the
    validation seeds 42-45.

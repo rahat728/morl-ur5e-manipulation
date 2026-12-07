@@ -3,7 +3,7 @@
 Evaluates one 27-D checkpoint at a list of pinned preferences and reports, per
 λ: success rate, final position error, the three objective returns, EE speed
 (max / p95), and the self-collision violation rate. Runs full episodes (300
-steps = 6 s) per README §26.4, so the returns are directly comparable across
+steps = 6 s) per docs/RECORD.md §26.4, so the returns are directly comparable across
 methods.
 
 Run from `sim/ur5e_mjlab/`:

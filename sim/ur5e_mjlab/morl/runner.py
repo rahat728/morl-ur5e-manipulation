@@ -1,7 +1,7 @@
 """MORL runner: keep rsl_rl's loop, split MORL metrics out of the loss namespace.
 
 The algorithm already computes per-head explained variance from the rollout
-returns before the update (README §27.9). The stock logger writes every
+returns before the update (docs/RECORD.md §27.9). The stock logger writes every
 `loss_dict` entry under `Loss/`, so this thin logger moves the
 `explained_variance_*` entries to `Metrics/explained_variance_*` in
 TensorBoard, where they belong.

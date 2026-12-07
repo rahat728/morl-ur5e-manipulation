@@ -15,7 +15,7 @@ Two modes:
 
 `use_pcgrad=True` replaces the single weighted-advantage surrogate with
 per-head surrogates whose actor gradients are projected and summed
-(README §27.4). Value loss stays unweighted and is added with a separate
+(docs/RECORD.md §27.4). Value loss stays unweighted and is added with a separate
 backward pass.
 """
 
@@ -208,7 +208,7 @@ class MultiHeadPPO(PPO):
   def _apply_pcgrad(
     self, objective_grads: list[list[torch.Tensor]]
   ) -> list[torch.Tensor]:
-    """Project conflicting per-head gradients and sum them (README §27.4).
+    """Project conflicting per-head gradients and sum them (docs/RECORD.md §27.4).
 
     Mirrors the vendored GCR-PPO implementation: `success` is a task head and
     `energy`/`smooth` are penalty heads by default, so penalties are projected
@@ -413,7 +413,7 @@ class MultiHeadPPO(PPO):
 
       # Per-head normalisation (unless already done over the rollout), then
       # the preference weighting and kappa.
-      # README §27.3: Â_c = (A_c-μ_c)/σ_c; A = Σ_c w_c Â_c; Ã = A/std(A).
+      # docs/RECORD.md §27.3: Â_c = (A_c-μ_c)/σ_c; A = Σ_c w_c Â_c; Ã = A/std(A).
       adv = batch.advantages
       if self.normalize_advantage_per_mini_batch:
         adv_norm = (adv - adv.mean(dim=0, keepdim=True)) / (
@@ -454,7 +454,7 @@ class MultiHeadPPO(PPO):
         (self.value_loss_coef * value_loss).backward()
       elif self.use_pcgrad:
         # Per-head loss L_c = mean(w_c κ · surrogate(Â_c)), then project the
-        # actor gradients and sum (README §27.3 item 6 / §27.4).
+        # actor gradients and sum (docs/RECORD.md §27.3 item 6 / §27.4).
         surrogate = -adv_norm * ratio.unsqueeze(-1)
         surrogate_clipped = -adv_norm * torch.clamp(
           ratio, 1.0 - self.clip_param, 1.0 + self.clip_param

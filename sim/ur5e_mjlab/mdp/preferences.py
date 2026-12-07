@@ -1,11 +1,11 @@
-"""Preference command for preference-conditioned MORL (README §27.5).
+"""Preference command for preference-conditioned MORL (docs/RECORD.md §27.5).
 
 The command samples a preference vector ``λ`` on the 3-simplex once per
 episode and holds it for the whole episode. It is exposed to the policy via
 mjlab's built-in ``generated_commands`` observation term, appended as the last
 three observation dimensions in both the actor and critic groups.
 
-Sampling follows the contract in README §27 (and `docs/momdp_spec.md`):
+Sampling follows the contract in docs/RECORD.md §27 (and `docs/momdp_spec.md`):
 
 - Dirichlet ``α≈0.5`` so the simplex interior is covered;
 - ~10% vertex/edge samples, because a Dirichlet with ``α>1`` (and even

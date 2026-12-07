@@ -13,7 +13,7 @@ limits the *applied* target:
     target_t = target_{t-1} + clip(target_raw - target_{t-1}, ±v_max * dt)
 
 This is the sim-side counterpart of the joint-velocity cap used on the real
-robot (README §27.7).
+robot (docs/RECORD.md §27.7).
 """
 
 from __future__ import annotations
