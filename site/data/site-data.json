@@ -1,0 +1,1164 @@
+{
+  "meta": {
+    "generated_at": "2026-12-07 05:52 UTC",
+    "commit": "51a19f0",
+    "bootstrap": 2000,
+    "bootstrap_seed": 0,
+    "eval_root": "/home/rahat/log/rsl_rl/ur5e_eval",
+    "visuals_root": "docs/visuals/2026-12-07-v3-gate"
+  },
+  "task": {
+    "episode_length_s": 10.0,
+    "step_dt": 0.02,
+    "steps": 500,
+    "cap_rad_s": 0.3,
+    "cap_step_rad": 0.006,
+    "success_gate_m": 0.05,
+    "dwell_steps": 20,
+    "action_dim": 6,
+    "obs_dim": 27
+  },
+  "sets": [
+    {
+      "key": "v3_oracle_rad_na_p0.5_w100_holdout128",
+      "label": "IK-oracle behaviour cloning, success reference",
+      "n": 128,
+      "seeds": [
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57
+      ],
+      "cap_rad_s": 0.3,
+      "episode_length_s": 10.0,
+      "success_gate_window_steps": 100,
+      "success": 0.9844,
+      "success_ci": {
+        "mean": 0.9844,
+        "lo": 0.9609,
+        "hi": 1.0
+      },
+      "final_error_mean": 0.01995,
+      "final_error_p95": 0.03964,
+      "final_error_max": 0.05483,
+      "returns": {
+        "energy": {
+          "mean": -267.232,
+          "lo": -280.1004,
+          "hi": -254.7353
+        },
+        "smooth": {
+          "mean": -234.9281,
+          "lo": -246.7996,
+          "hi": -223.2994
+        },
+        "success": {
+          "mean": 0.9844,
+          "lo": 0.9609,
+          "hi": 1.0
+        }
+      },
+      "per_seed": [
+        {
+          "seed": 50,
+          "n": 16,
+          "success": 1.0
+        },
+        {
+          "seed": 51,
+          "n": 16,
+          "success": 1.0
+        },
+        {
+          "seed": 52,
+          "n": 16,
+          "success": 1.0
+        },
+        {
+          "seed": 53,
+          "n": 16,
+          "success": 1.0
+        },
+        {
+          "seed": 54,
+          "n": 16,
+          "success": 1.0
+        },
+        {
+          "seed": 55,
+          "n": 16,
+          "success": 0.9375
+        },
+        {
+          "seed": 56,
+          "n": 16,
+          "success": 0.9375
+        },
+        {
+          "seed": 57,
+          "n": 16,
+          "success": 1.0
+        }
+      ],
+      "id": "oracle",
+      "short": "oracle BC",
+      "colour": "#1f4e79"
+    },
+    {
+      "key": "v3_060_025_015_rad0.5_p0.5_w100_seed42_m50_holdout128",
+      "label": "\u03bb = (0.6, 0.25, 0.15), gate, iteration 50 (rule pick)",
+      "n": 128,
+      "seeds": [
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57
+      ],
+      "cap_rad_s": 0.3,
+      "episode_length_s": 10.0,
+      "success_gate_window_steps": 100,
+      "success": 0.9609,
+      "success_ci": {
+        "mean": 0.9609,
+        "lo": 0.9219,
+        "hi": 0.9922
+      },
+      "final_error_mean": 0.02716,
+      "final_error_p95": 0.04316,
+      "final_error_max": 0.0671,
+      "returns": {
+        "energy": {
+          "mean": -252.3152,
+          "lo": -264.6726,
+          "hi": -240.5727
+        },
+        "smooth": {
+          "mean": -242.0152,
+          "lo": -254.5859,
+          "hi": -229.4414
+        },
+        "success": {
+          "mean": 0.9609,
+          "lo": 0.9219,
+          "hi": 0.9922
+        }
+      },
+      "per_seed": [
+        {
+          "seed": 50,
+          "n": 16,
+          "success": 1.0
+        },
+        {
+          "seed": 51,
+          "n": 16,
+          "success": 0.9375
+        },
+        {
+          "seed": 52,
+          "n": 16,
+          "success": 1.0
+        },
+        {
+          "seed": 53,
+          "n": 16,
+          "success": 1.0
+        },
+        {
+          "seed": 54,
+          "n": 16,
+          "success": 1.0
+        },
+        {
+          "seed": 55,
+          "n": 16,
+          "success": 0.875
+        },
+        {
+          "seed": 56,
+          "n": 16,
+          "success": 0.9375
+        },
+        {
+          "seed": 57,
+          "n": 16,
+          "success": 0.9375
+        }
+      ],
+      "id": "interior50",
+      "short": "interior \u03bb @50",
+      "colour": "#7b3fa0"
+    },
+    {
+      "key": "v3_100_rad0.5_p0.5_w100_seed42_m150_holdout128",
+      "label": "\u03bb = (1, 0, 0), gate, iteration 150 (rule pick)",
+      "n": 128,
+      "seeds": [
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57
+      ],
+      "cap_rad_s": 0.3,
+      "episode_length_s": 10.0,
+      "success_gate_window_steps": 100,
+      "success": 0.9531,
+      "success_ci": {
+        "mean": 0.9531,
+        "lo": 0.9141,
+        "hi": 0.9844
+      },
+      "final_error_mean": 0.01799,
+      "final_error_p95": 0.04819,
+      "final_error_max": 0.06986,
+      "returns": {
+        "energy": {
+          "mean": -251.7615,
+          "lo": -263.55,
+          "hi": -240.2454
+        },
+        "smooth": {
+          "mean": -253.62,
+          "lo": -265.7303,
+          "hi": -241.5029
+        },
+        "success": {
+          "mean": 0.9531,
+          "lo": 0.9141,
+          "hi": 0.9844
+        }
+      },
+      "per_seed": [
+        {
+          "seed": 50,
+          "n": 16,
+          "success": 1.0
+        },
+        {
+          "seed": 51,
+          "n": 16,
+          "success": 0.9375
+        },
+        {
+          "seed": 52,
+          "n": 16,
+          "success": 1.0
+        },
+        {
+          "seed": 53,
+          "n": 16,
+          "success": 1.0
+        },
+        {
+          "seed": 54,
+          "n": 16,
+          "success": 1.0
+        },
+        {
+          "seed": 55,
+          "n": 16,
+          "success": 0.875
+        },
+        {
+          "seed": 56,
+          "n": 16,
+          "success": 0.9375
+        },
+        {
+          "seed": 57,
+          "n": 16,
+          "success": 0.875
+        }
+      ],
+      "id": "control150",
+      "short": "control (1,0,0) @150",
+      "colour": "#c26a00"
+    },
+    {
+      "key": "e2_interior_060_025_015_seed42_m50_holdout128",
+      "label": "\u03bb = (0.6, 0.25, 0.15), ungated, seed 42, iteration 50",
+      "n": 128,
+      "seeds": [
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57
+      ],
+      "cap_rad_s": 0.3,
+      "episode_length_s": 10.0,
+      "success_gate_window_steps": null,
+      "success": 0.9609,
+      "success_ci": {
+        "mean": 0.9609,
+        "lo": 0.9219,
+        "hi": 0.9922
+      },
+      "final_error_mean": 0.02601,
+      "final_error_p95": 0.0438,
+      "final_error_max": 0.07017,
+      "returns": {
+        "energy": {
+          "mean": -249.575,
+          "lo": -261.7683,
+          "hi": -238.055
+        },
+        "smooth": {
+          "mean": -244.7474,
+          "lo": -257.36,
+          "hi": -232.1667
+        },
+        "success": {
+          "mean": 0.9609,
+          "lo": 0.9219,
+          "hi": 0.9922
+        }
+      },
+      "per_seed": [
+        {
+          "seed": 50,
+          "n": 16,
+          "success": 1.0
+        },
+        {
+          "seed": 51,
+          "n": 16,
+          "success": 0.9375
+        },
+        {
+          "seed": 52,
+          "n": 16,
+          "success": 1.0
+        },
+        {
+          "seed": 53,
+          "n": 16,
+          "success": 1.0
+        },
+        {
+          "seed": 54,
+          "n": 16,
+          "success": 1.0
+        },
+        {
+          "seed": 55,
+          "n": 16,
+          "success": 0.875
+        },
+        {
+          "seed": 56,
+          "n": 16,
+          "success": 0.9375
+        },
+        {
+          "seed": 57,
+          "n": 16,
+          "success": 0.9375
+        }
+      ],
+      "id": "v1s42",
+      "short": "v1 interior @50",
+      "colour": "#a97fc4"
+    },
+    {
+      "key": "e2_interior_060_025_015_seed43_m50_holdout128",
+      "label": "\u03bb = (0.6, 0.25, 0.15), ungated, seed 43, iteration 50",
+      "n": 128,
+      "seeds": [
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57
+      ],
+      "cap_rad_s": 0.3,
+      "episode_length_s": 10.0,
+      "success_gate_window_steps": null,
+      "success": 0.9219,
+      "success_ci": {
+        "mean": 0.9219,
+        "lo": 0.875,
+        "hi": 0.9609
+      },
+      "final_error_mean": 0.02578,
+      "final_error_p95": 0.06056,
+      "final_error_max": 0.08966,
+      "returns": {
+        "energy": {
+          "mean": -228.2425,
+          "lo": -238.6669,
+          "hi": -218.2766
+        },
+        "smooth": {
+          "mean": -260.9026,
+          "lo": -274.2573,
+          "hi": -247.4516
+        },
+        "success": {
+          "mean": 0.9219,
+          "lo": 0.875,
+          "hi": 0.9688
+        }
+      },
+      "per_seed": [
+        {
+          "seed": 50,
+          "n": 16,
+          "success": 0.875
+        },
+        {
+          "seed": 51,
+          "n": 16,
+          "success": 0.875
+        },
+        {
+          "seed": 52,
+          "n": 16,
+          "success": 1.0
+        },
+        {
+          "seed": 53,
+          "n": 16,
+          "success": 0.9375
+        },
+        {
+          "seed": 54,
+          "n": 16,
+          "success": 1.0
+        },
+        {
+          "seed": 55,
+          "n": 16,
+          "success": 0.875
+        },
+        {
+          "seed": 56,
+          "n": 16,
+          "success": 0.9375
+        },
+        {
+          "seed": 57,
+          "n": 16,
+          "success": 0.875
+        }
+      ],
+      "id": "v1s43",
+      "short": "v1 interior s43",
+      "colour": "#a97fc4"
+    },
+    {
+      "key": "e2_interior_060_025_015_seed44_m50_holdout128",
+      "label": "\u03bb = (0.6, 0.25, 0.15), ungated, seed 44, iteration 50",
+      "n": 128,
+      "seeds": [
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57
+      ],
+      "cap_rad_s": 0.3,
+      "episode_length_s": 10.0,
+      "success_gate_window_steps": null,
+      "success": 0.9766,
+      "success_ci": {
+        "mean": 0.9766,
+        "lo": 0.9453,
+        "hi": 1.0
+      },
+      "final_error_mean": 0.02788,
+      "final_error_p95": 0.04644,
+      "final_error_max": 0.05638,
+      "returns": {
+        "energy": {
+          "mean": -273.1318,
+          "lo": -286.1189,
+          "hi": -260.3548
+        },
+        "smooth": {
+          "mean": -224.1478,
+          "lo": -235.9481,
+          "hi": -212.5764
+        },
+        "success": {
+          "mean": 0.9766,
+          "lo": 0.9453,
+          "hi": 1.0
+        }
+      },
+      "per_seed": [
+        {
+          "seed": 50,
+          "n": 16,
+          "success": 1.0
+        },
+        {
+          "seed": 51,
+          "n": 16,
+          "success": 0.9375
+        },
+        {
+          "seed": 52,
+          "n": 16,
+          "success": 1.0
+        },
+        {
+          "seed": 53,
+          "n": 16,
+          "success": 0.9375
+        },
+        {
+          "seed": 54,
+          "n": 16,
+          "success": 0.9375
+        },
+        {
+          "seed": 55,
+          "n": 16,
+          "success": 1.0
+        },
+        {
+          "seed": 56,
+          "n": 16,
+          "success": 1.0
+        },
+        {
+          "seed": 57,
+          "n": 16,
+          "success": 1.0
+        }
+      ],
+      "id": "v1s44",
+      "short": "v1 interior s44",
+      "colour": "#a97fc4"
+    },
+    {
+      "key": "e2_interior_060_025_015_rad0.006_seed42_m50_holdout128",
+      "label": "\u03bb interior, residual authority 0.006 rad, iteration 50",
+      "n": 128,
+      "seeds": [
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57
+      ],
+      "cap_rad_s": 0.3,
+      "episode_length_s": 10.0,
+      "success_gate_window_steps": null,
+      "success": 0.9844,
+      "success_ci": {
+        "mean": 0.9844,
+        "lo": 0.9609,
+        "hi": 1.0
+      },
+      "final_error_mean": 0.01995,
+      "final_error_p95": 0.03956,
+      "final_error_max": 0.05501,
+      "returns": {
+        "energy": {
+          "mean": -266.9746,
+          "lo": -279.8315,
+          "hi": -254.493
+        },
+        "smooth": {
+          "mean": -235.0677,
+          "lo": -246.9511,
+          "hi": -223.4184
+        },
+        "success": {
+          "mean": 0.9844,
+          "lo": 0.9609,
+          "hi": 1.0
+        }
+      },
+      "per_seed": [
+        {
+          "seed": 50,
+          "n": 16,
+          "success": 1.0
+        },
+        {
+          "seed": 51,
+          "n": 16,
+          "success": 1.0
+        },
+        {
+          "seed": 52,
+          "n": 16,
+          "success": 1.0
+        },
+        {
+          "seed": 53,
+          "n": 16,
+          "success": 1.0
+        },
+        {
+          "seed": 54,
+          "n": 16,
+          "success": 1.0
+        },
+        {
+          "seed": 55,
+          "n": 16,
+          "success": 0.9375
+        },
+        {
+          "seed": 56,
+          "n": 16,
+          "success": 0.9375
+        },
+        {
+          "seed": 57,
+          "n": 16,
+          "success": 1.0
+        }
+      ],
+      "id": "rad006",
+      "short": "RAD 0.006 @50",
+      "colour": "#2f7d6d"
+    },
+    {
+      "key": "bc_oracle_03_noise00489_holdout128",
+      "label": "oracle with 0.00489 rad action noise (noise-band control)",
+      "n": 128,
+      "seeds": [
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57
+      ],
+      "cap_rad_s": 0.3,
+      "episode_length_s": 10.0,
+      "success_gate_window_steps": null,
+      "success": 0.9766,
+      "success_ci": {
+        "mean": 0.9766,
+        "lo": 0.9453,
+        "hi": 1.0
+      },
+      "final_error_mean": 0.02094,
+      "final_error_p95": 0.04107,
+      "final_error_max": 0.05339,
+      "returns": {
+        "energy": {
+          "mean": -267.9717,
+          "lo": -280.9673,
+          "hi": -255.4418
+        },
+        "smooth": {
+          "mean": -248.0524,
+          "lo": -259.8602,
+          "hi": -236.2898
+        },
+        "success": {
+          "mean": 0.9766,
+          "lo": 0.9453,
+          "hi": 1.0
+        }
+      },
+      "per_seed": [
+        {
+          "seed": 50,
+          "n": 16,
+          "success": 1.0
+        },
+        {
+          "seed": 51,
+          "n": 16,
+          "success": 0.9375
+        },
+        {
+          "seed": 52,
+          "n": 16,
+          "success": 1.0
+        },
+        {
+          "seed": 53,
+          "n": 16,
+          "success": 0.9375
+        },
+        {
+          "seed": 54,
+          "n": 16,
+          "success": 1.0
+        },
+        {
+          "seed": 55,
+          "n": 16,
+          "success": 0.9375
+        },
+        {
+          "seed": 56,
+          "n": 16,
+          "success": 1.0
+        },
+        {
+          "seed": 57,
+          "n": 16,
+          "success": 1.0
+        }
+      ],
+      "id": "noise",
+      "short": "oracle + noise",
+      "colour": "#7a7a7a"
+    }
+  ],
+  "deltas": [
+    {
+      "label": "interior \u2212 oracle",
+      "a": "v3_oracle_rad_na_p0.5_w100_holdout128",
+      "b": "v3_060_025_015_rad0.5_p0.5_w100_seed42_m50_holdout128",
+      "n": 128,
+      "success": {
+        "mean": -0.0234,
+        "lo": -0.0547,
+        "hi": 0.0
+      },
+      "energy": {
+        "mean": 14.9169,
+        "lo": 13.7898,
+        "hi": 16.0304
+      },
+      "smooth": {
+        "mean": -7.087,
+        "lo": -8.1071,
+        "hi": -6.0807
+      }
+    },
+    {
+      "label": "control \u2212 oracle",
+      "a": "v3_oracle_rad_na_p0.5_w100_holdout128",
+      "b": "v3_100_rad0.5_p0.5_w100_seed42_m150_holdout128",
+      "n": 128,
+      "success": {
+        "mean": -0.0312,
+        "lo": -0.0625,
+        "hi": -0.0078
+      },
+      "energy": {
+        "mean": 15.4705,
+        "lo": 14.1779,
+        "hi": 16.798
+      },
+      "smooth": {
+        "mean": -18.6919,
+        "lo": -19.7176,
+        "hi": -17.6758
+      }
+    },
+    {
+      "label": "control \u2212 interior",
+      "a": "v3_060_025_015_rad0.5_p0.5_w100_seed42_m50_holdout128",
+      "b": "v3_100_rad0.5_p0.5_w100_seed42_m150_holdout128",
+      "n": 128,
+      "success": {
+        "mean": -0.0078,
+        "lo": -0.0234,
+        "hi": 0.0
+      },
+      "energy": {
+        "mean": 0.5537,
+        "lo": -0.0993,
+        "hi": 1.2198
+      },
+      "smooth": {
+        "mean": -11.6048,
+        "lo": -12.6949,
+        "hi": -10.5309
+      }
+    },
+    {
+      "label": "noise \u2212 oracle",
+      "a": "bc_oracle_03_e2_holdout128",
+      "b": "bc_oracle_03_noise00489_holdout128",
+      "n": 128,
+      "success": {
+        "mean": -0.0078,
+        "lo": -0.0391,
+        "hi": 0.0156
+      },
+      "energy": {
+        "mean": -0.7397,
+        "lo": -1.1907,
+        "hi": -0.3002
+      },
+      "smooth": {
+        "mean": -13.1243,
+        "lo": -13.6463,
+        "hi": -12.5721
+      }
+    },
+    {
+      "label": "RAD 0.006 \u2212 oracle",
+      "a": "bc_oracle_03_e2_holdout128",
+      "b": "e2_interior_060_025_015_rad0.006_seed42_m50_holdout128",
+      "n": 128,
+      "success": {
+        "mean": 0.0,
+        "lo": 0.0,
+        "hi": 0.0
+      },
+      "energy": {
+        "mean": 0.2574,
+        "lo": 0.239,
+        "hi": 0.2761
+      },
+      "smooth": {
+        "mean": -0.1396,
+        "lo": -0.1559,
+        "hi": -0.1236
+      }
+    }
+  ],
+  "curves": [
+    {
+      "id": "v1-interior-s42",
+      "label": "v1 interior \u03bb, seed 42 (ungated)",
+      "colour": "#7b3fa0",
+      "points": [
+        {
+          "iteration": 50,
+          "success": 1.0,
+          "final_error_mean": 0.02573,
+          "n": 64,
+          "file": "e2_interior_060_025_015_seed42_m50_64"
+        },
+        {
+          "iteration": 100,
+          "success": 0.2969,
+          "final_error_mean": 0.05931,
+          "n": 64,
+          "file": "e2_interior_060_025_015_seed42_m100_64"
+        },
+        {
+          "iteration": 150,
+          "success": 0.8125,
+          "final_error_mean": 0.03219,
+          "n": 64,
+          "file": "e2_interior_060_025_015_seed42_m150_64"
+        },
+        {
+          "iteration": 199,
+          "success": 0.1094,
+          "final_error_mean": 0.09028,
+          "n": 64,
+          "file": "e2_interior_060_025_015_seed42_m199_64"
+        }
+      ]
+    },
+    {
+      "id": "v1-interior-s43",
+      "label": "v1 interior \u03bb, seed 43 (ungated)",
+      "colour": "#a97fc4",
+      "points": [
+        {
+          "iteration": 50,
+          "success": 0.9219,
+          "final_error_mean": 0.02606,
+          "n": 64,
+          "file": "e2_interior_060_025_015_seed43_m50_64"
+        },
+        {
+          "iteration": 100,
+          "success": 0.8906,
+          "final_error_mean": 0.0281,
+          "n": 64,
+          "file": "e2_interior_060_025_015_seed43_m100_64"
+        }
+      ]
+    },
+    {
+      "id": "v1-interior-s44",
+      "label": "v1 interior \u03bb, seed 44 (ungated)",
+      "colour": "#cbb3dd",
+      "points": [
+        {
+          "iteration": 50,
+          "success": 0.9531,
+          "final_error_mean": 0.02623,
+          "n": 64,
+          "file": "e2_interior_060_025_015_seed44_m50_64"
+        },
+        {
+          "iteration": 100,
+          "success": 0.125,
+          "final_error_mean": 0.08199,
+          "n": 64,
+          "file": "e2_interior_060_025_015_seed44_m100_64"
+        }
+      ]
+    },
+    {
+      "id": "v1-control-s42",
+      "label": "v1 \u03bb = (1,0,0), seed 42 (ungated)",
+      "colour": "#c26a00",
+      "points": [
+        {
+          "iteration": 50,
+          "success": 0.625,
+          "final_error_mean": 0.04414,
+          "n": 64,
+          "file": "e2_interior_100_000_000_seed42_m50_64"
+        },
+        {
+          "iteration": 100,
+          "success": 0.7344,
+          "final_error_mean": 0.03615,
+          "n": 64,
+          "file": "e2_interior_100_000_000_seed42_m100_64"
+        },
+        {
+          "iteration": 150,
+          "success": 0.8906,
+          "final_error_mean": 0.02688,
+          "n": 64,
+          "file": "e2_interior_100_000_000_seed42_m150_64"
+        },
+        {
+          "iteration": 199,
+          "success": 1.0,
+          "final_error_mean": 0.02449,
+          "n": 64,
+          "file": "e2_interior_100_000_000_seed42_m199_64"
+        }
+      ]
+    },
+    {
+      "id": "rad006-s42",
+      "label": "RAD 0.006, seed 42",
+      "colour": "#2f7d6d",
+      "points": [
+        {
+          "iteration": 50,
+          "success": 1.0,
+          "final_error_mean": 0.01883,
+          "n": 64,
+          "file": "e2_interior_060_025_015_rad0.006_seed42_m50_64"
+        },
+        {
+          "iteration": 100,
+          "success": 1.0,
+          "final_error_mean": 0.01933,
+          "n": 64,
+          "file": "e2_interior_060_025_015_rad0.006_seed42_m100_64"
+        },
+        {
+          "iteration": 150,
+          "success": 1.0,
+          "final_error_mean": 0.01929,
+          "n": 64,
+          "file": "e2_interior_060_025_015_rad0.006_seed42_m150_64"
+        },
+        {
+          "iteration": 199,
+          "success": 1.0,
+          "final_error_mean": 0.01986,
+          "n": 64,
+          "file": "e2_interior_060_025_015_rad0.006_seed42_m199_64"
+        }
+      ]
+    },
+    {
+      "id": "v3-interior-s42",
+      "label": "v3 interior \u03bb + gate, seed 42",
+      "colour": "#5c2a7d",
+      "points": [
+        {
+          "iteration": 50,
+          "success": 1.0,
+          "final_error_mean": 0.02679,
+          "n": 64,
+          "file": "v3_060_025_015_rad0.5_p0.5_w100_seed42_m50_64"
+        },
+        {
+          "iteration": 100,
+          "success": 0.2188,
+          "final_error_mean": 0.06877,
+          "n": 64,
+          "file": "v3_060_025_015_rad0.5_p0.5_w100_seed42_m100_64"
+        }
+      ]
+    },
+    {
+      "id": "v3-control-s42",
+      "label": "v3 \u03bb = (1,0,0) + gate, seed 42",
+      "colour": "#8a4b00",
+      "points": [
+        {
+          "iteration": 50,
+          "success": 0.6875,
+          "final_error_mean": 0.04116,
+          "n": 64,
+          "file": "v3_100_rad0.5_p0.5_w100_seed42_m50_64"
+        },
+        {
+          "iteration": 100,
+          "success": 0.6094,
+          "final_error_mean": 0.04309,
+          "n": 64,
+          "file": "v3_100_rad0.5_p0.5_w100_seed42_m100_64"
+        },
+        {
+          "iteration": 150,
+          "success": 1.0,
+          "final_error_mean": 0.01803,
+          "n": 64,
+          "file": "v3_100_rad0.5_p0.5_w100_seed42_m150_64"
+        },
+        {
+          "iteration": 199,
+          "success": 0.9688,
+          "final_error_mean": 0.02567,
+          "n": 64,
+          "file": "v3_100_rad0.5_p0.5_w100_seed42_m199_64"
+        }
+      ]
+    }
+  ],
+  "noise_band": {
+    "energy": 0.74,
+    "smooth": 13.12,
+    "std_rad": 0.00489
+  },
+  "gate_check": {
+    "n_oracle": 128,
+    "n_interior": 64,
+    "oracle_ungated": 283.95,
+    "oracle_gated": 283.17,
+    "interior_ungated": 246.61,
+    "interior_gated": 197.8,
+    "oracle_delta_per_episode": -0.0061,
+    "interior_delta_per_episode": -0.76
+  },
+  "diagnostics": {
+    "generated_at": "2026-12-07 05:51 UTC",
+    "checkpoints": [
+      50,
+      100,
+      150,
+      199
+    ],
+    "ev_success": {
+      "interior_gated": {
+        "label": "interior \u03bb + gate, seed 42",
+        "log": "/home/rahat/log/rsl_rl/ur5e_eval/2026-12-07/v3_060_025_015_rad0.5_p0.5_w100_seed42.log",
+        "final": -0.2808,
+        "per_checkpoint": {
+          "50": -0.0402,
+          "100": -0.0676,
+          "150": -0.4165,
+          "199": -0.2808
+        }
+      },
+      "control_gated": {
+        "label": "\u03bb = (1,0,0) + gate, seed 42",
+        "log": "/home/rahat/log/rsl_rl/ur5e_eval/2026-12-07/v3_100_rad0.5_p0.5_w100_seed42.log",
+        "final": -0.292,
+        "per_checkpoint": {
+          "50": -0.0429,
+          "100": 0.0264,
+          "150": -0.3153,
+          "199": -0.292
+        }
+      },
+      "interior_ungated": {
+        "label": "interior \u03bb, ungated, seed 42",
+        "log": "/home/rahat/log/rsl_rl/ur5e_eval/2026-12-04/e2_interior_060_025_015_seed42_train.log",
+        "final": -0.2775,
+        "per_checkpoint": {
+          "50": -0.0407,
+          "100": -0.0088,
+          "150": -0.4131,
+          "199": -0.2775
+        }
+      },
+      "ungated_comparator": {
+        "label": "RAD 0.006, ungated (the \u00a727.20 comparator)",
+        "log": "/home/rahat/log/rsl_rl/ur5e_eval/2026-12-05/e2_interior_060_025_015_rad0.006_seed42_train.log",
+        "final": -0.2842,
+        "per_checkpoint": {
+          "50": -0.0401,
+          "100": 0.014,
+          "150": -0.3424,
+          "199": -0.2842
+        }
+      }
+    }
+  },
+  "policies": [
+    {
+      "id": "oracle",
+      "label": "oracle",
+      "video": "media/v3-gate/oracle/reach.mp4",
+      "zoom": "media/v3-gate/oracle/final_zoom.png",
+      "final_error": 0.01524,
+      "min_error": 0.01524,
+      "success": true
+    },
+    {
+      "id": "interior_lambda_iter50",
+      "label": "interior lambda iter50",
+      "video": "media/v3-gate/interior_lambda_iter50/reach.mp4",
+      "zoom": "media/v3-gate/interior_lambda_iter50/final_zoom.png",
+      "final_error": 0.02241,
+      "min_error": 0.02096,
+      "success": true
+    },
+    {
+      "id": "interior_lambda_iter100",
+      "label": "interior lambda iter100",
+      "video": "media/v3-gate/interior_lambda_iter100/reach.mp4",
+      "zoom": "media/v3-gate/interior_lambda_iter100/final_zoom.png",
+      "final_error": 0.05142,
+      "min_error": 0.05051,
+      "success": false
+    },
+    {
+      "id": "control_1_0_0_iter150",
+      "label": "control 1 0 0 iter150",
+      "video": "media/v3-gate/control_1_0_0_iter150/reach.mp4",
+      "zoom": "media/v3-gate/control_1_0_0_iter150/final_zoom.png",
+      "final_error": 0.00748,
+      "min_error": 0.0032,
+      "success": true
+    }
+  ],
+  "figures": [
+    "final_error_strip.png",
+    "objective_plane.png",
+    "paired_deltas.png",
+    "residual_bound.png",
+    "success_kernel.png",
+    "success_vs_iteration.png",
+    "task_frames.png"
+  ]
+}

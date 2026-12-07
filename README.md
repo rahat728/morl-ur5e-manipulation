@@ -4,6 +4,11 @@
 
 This README records **what has been built so far, how it works, what was measured, and what is deliberately still deferred**.
 
+**Companion site (visual record):** <https://rahat728.github.io/morl-ur5e-manipulation/> — the
+same results as a public, data-generated site: task, pipeline, timeline, the four
+falsifications, rollout clips and the evidence tables. Source in `site/`, committed build in
+`docs/site/`; regenerate with `python3 site/scripts/build_data.py`.
+
 ---
 
 ## 1. Current status

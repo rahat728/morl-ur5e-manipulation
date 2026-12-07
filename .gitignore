@@ -33,3 +33,7 @@ MUJOCO_LOG.TXT
 # Personal planning notes (kept out of the public repo)
 4-month-plan.md
 12-month-plan.md
+# Next.js site: source is committed, build output is not.
+site/node_modules/
+site/.next/
+site/out/

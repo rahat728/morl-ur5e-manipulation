@@ -1,0 +1,23 @@
+{
+  "name": "morl-ur5e-site",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Static companion site for the UR5e multi-objective reaching experiments.",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "build:pages": "NEXT_BASE_PATH=/morl-ur5e-manipulation next build",
+    "publish:docs": "node scripts/copy-export.mjs"
+  },
+  "dependencies": {
+    "next": "^15.5.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "typescript": "^5.7.0"
+  }
+}

@@ -5,6 +5,8 @@
 **Method:** DP3 point-cloud encoder → multi-head MO critic (GCR-PPO-style asymmetric PCGrad) → preference-conditioned diffusion policy → UR5, safety as CMDP constraint.
 **Strategy:** Keep the **parallel sim + real** tracks, compressed by reusing existing code, cutting ablations to 2, cutting baselines to 3, and writing continuously.
 
+**Companion site:** <https://rahat728.github.io/morl-ur5e-manipulation/> (source `site/`, static build `docs/site/`, generator `site/scripts/build_data.py`). It shows the timeline, the four falsifications, rollouts and every evidence table with intervals; the numbers are generated from the evaluation JSONs, not typed into prose.
+
 ## Status snapshot (2026-12-05)
 
 The pre-MORL success gate is tightened and the action-rate limiter is implemented before GPU training, so every later Pareto point is measured on the same feasible dynamics.
