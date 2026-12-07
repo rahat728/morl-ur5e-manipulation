@@ -1915,3 +1915,35 @@ Pareto front; it answers whether the redundant arm admits an effort trade-off at
 investigate preference conditioning. Diagnostic 2 fails → revisit task/objective design before
 scaling. A failed CPU diagnostic is not a reason to buy a GPU; a passing one is not proof that GPU
 training works.
+
+### 27.24 CPU diagnostics: posture census passes, matched-iteration λ contrast invalid (2026-12-08)
+
+Both diagnostics pre-registered in §27.23 were run on CPU with no training. Raw JSONs are in
+`/home/rahat/log/rsl_rl/ur5e_eval/2026-12-08/`.
+
+**Diagnostic 2 — scripted IK posture census: PASS.** Four sampled targets (seed 7, cap 0.3, 10 s),
+six distinct postures each from null-space walks, all reaching the target (final error 5–9 mm,
+success `1.00`, zero self-collision). Effort spread per target is `55.0 / 108.0 / 121.5 / 60.4`
+units against the `0.74` band, with `14 / 14 / 11 / 11` non-dominated effort–smoothness pairs.
+Example, target 1: effort `−153.02` with smoothness `−473.93` at one posture versus `−207.98` with
+`−196.37` at another. The redundant arm therefore expresses a genuine effort/smoothness trade-off
+at fixed target, fixed success and fixed cap, and the trade-off is large relative to the noise
+bands. The smoothness magnitudes come from a scripted rate-limited ramp, not a learned policy, so
+they are not comparable to the policy tables; the ordering and the effort spread are the result.
+
+**Diagnostic 1 — matched-iteration λ contrast: FAIL, because the pair is not competence-matched.**
+Interior gate `λ=(0.6,0.25,0.15)`@50 versus control gate `λ=(1,0,0)`@50, T42, H50–H57 × 16 envs
+(128 pairs, cap 0.3, 10 s, `RAD=0.5`): success `0.961` vs `0.695`, effort `−252.32` vs `−219.16`
+(`Δ −33.15 [−35.98, −29.87]`), smoothness `−242.02` vs `−271.67` (`Δ +29.66 [+27.79, +31.39]`).
+All three pre-registered clauses fail. The cause is competence, not preference: at iteration 50 the
+control is still learning to reach (`0.695 < 0.90` floor), so its effort and smoothness are those
+of a partially failing policy. No matched-iteration checkpoint pair exists in these runs with both
+arms at `≥ 0.90` success — the success curves of the two objectives are offset by more than 100
+iterations. This pair therefore does not test λ, and it must not be read as evidence either way.
+
+**Consequence for the decision table.** Census pass means the environment does contain an
+achievable trade-off, so the CPU failures are not a statement about the task. λ steering along that
+trade-off is still unestablished. The next CPU step is a *success-matched* contrast (choose the
+control checkpoint whose validation success is closest to the interior arm's and report the age
+gap as a confound), not another same-iteration comparison. GPU scale is not justified by these two
+results alone.
