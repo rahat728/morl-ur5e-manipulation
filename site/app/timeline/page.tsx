@@ -193,6 +193,11 @@ export default function TimelinePage() {
             are listed by the date they were run, not by whether they worked. Sections
             refer to the repository’s experiment record, which keeps the full command
             lines, logs and caveats.
+
+            <br />
+            The dates below cover the experimental phase only (2–7 December 2026), not
+            the whole project: the plan spans four months and this is its first
+            measured stretch.
           </>
         }
       />

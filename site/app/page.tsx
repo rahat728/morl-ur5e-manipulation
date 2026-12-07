@@ -31,9 +31,10 @@ export default function OverviewPage() {
 
       <div className="abstract">
         <p>
-          This site is the record of trying that on a simulated UR5e, state-based
-          rather than vision, from scripted demonstrations to a policy that should
-          follow a stated preference. Reaching was learned; the trade-off was not, at
+          This site is the record of trying that as a multi-objective reinforcement
+          learning (MORL) problem on a simulated UR5e, state-based rather than vision,
+          from scripted demonstrations to a policy that should follow a stated
+          preference. Reaching was learned; the trade-off was not, at
           the scale available here. The four assumptions that broke, with the
           measurement behind each, are set out below.
         </p>
@@ -119,9 +120,9 @@ export default function OverviewPage() {
             <div className="card-head">
               <Pill tone="pass">Verified</Pill>
             </div>
-            <h3>Reaching is solved at this scale</h3>
+            <h3>Reaching works at this scale</h3>
             <p>
-              A scripted IK controller reaches the target; behaviour cloning copies it
+              A scripted inverse-kinematics (IK) controller reaches the target; behaviour cloning copies it
               from 57,600 recorded transitions. On 128 held-out episodes the copy
               succeeds {pct(oracle.success)} of the time with a{" "}
               {cm(oracle.final_error_mean)} mean final error. The success gate and the
@@ -133,7 +134,7 @@ export default function OverviewPage() {
             <div className="card-head">
               <Pill tone="fail">Blocked</Pill>
             </div>
-            <h3>Adding objectives breaks the policy</h3>
+            <h3>Adding objectives breaks this policy</h3>
             <p>
               Training a residual policy on top of BC with λ = (0.6, 0.25, 0.15) works
               at iteration 50 (100% validation success) and collapses by iteration 100
@@ -147,7 +148,7 @@ export default function OverviewPage() {
             <div className="card-head">
               <Pill tone="blocked">Not claimed</Pill>
             </div>
-            <h3>λ does not order the objectives</h3>
+            <h3>λ does not order the objectives in these runs</h3>
             <p>
               At matched success, the λ = (1, 0, 0) control saves the same energy as the
               interior-λ point (difference +0.55 points, 95% CI includes zero) while
@@ -157,6 +158,15 @@ export default function OverviewPage() {
             </p>
           </div>
         </div>
+        <p className="table-note">
+          <b>Scope of all three claims.</b> 8 environments × 24 steps per update
+          (192 transitions), CPU only, measured on held-out evaluation seeds 50–57.
+          The multi-objective rows come from a single training seed (42); the earlier
+          interior point was replicated on training seeds 42–44 and its signs flip
+          across them. The intervals on <Link href="/evidence">Evidence</Link> therefore
+          describe episode-to-episode variability, not variation between independently
+          trained policies.
+        </p>
       </Section>
 
       <Section

@@ -1,4 +1,4 @@
-import { Figure, PageHead, Section } from "../../components/ui";
+import { Callout, Figure, PageHead, Section } from "../../components/ui";
 import {
   ciPct,
   cm,
@@ -57,6 +57,18 @@ export default function EvidencePage() {
           </>
         }
       />
+
+      <Callout tone="blocked" label="Scope" title="One trained policy, many episode pairs">
+        <p>
+          The v3 gated rows — including the headline paired deltas — come from a single
+          training seed (42). The 128 episodes are eight evaluation seeds × 16
+          environments rolled on identical targets, so the intervals measure
+          episode-to-episode variability, not variation between independently trained
+          policies. The earlier v1 interior point was replicated on training seeds
+          42–44, and its signs flip across them. Treat the v3 intervals as conditional
+          on this one trained policy.
+        </p>
+      </Callout>
 
       <Section
         title="Held-out results"

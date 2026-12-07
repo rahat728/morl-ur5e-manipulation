@@ -211,6 +211,12 @@ export default function TaskPage() {
           R<sub>energy</sub> ≈ −250 means “spent 250 units of effort”. −250 is better
           than −267. A smoothness total of −235 is better than −253. The scales are
           fixed from a measured BC episode and never retuned per run.
+
+          <br />
+          <b>Proxies, not physics.</b> <i>Energy</i> here is negative normalised
+          squared torque — an effort proxy, not measured electrical or mechanical
+          energy. <i>Smooth</i> is negative squared joint acceleration — a trajectory
+          smoothness proxy, not the whole of motion quality.
         </p>
       </Section>
 

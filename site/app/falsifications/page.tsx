@@ -33,14 +33,16 @@ export default function FalsificationsPage() {
     <>
       <PageHead
         kicker="02 · Findings"
-        title="Four hypotheses were tested. All four were rejected."
+        title="Four claims were tested. All four were rejected."
         lead={
           <>
             F1 is a validity audit of the objective; F2–F4 each had an acceptance rule
             written before the run. Every outcome below was recorded whether or not it
             was convenient. Rejecting them is what turned “a tuning problem” into a
-            scoped, defensible negative result: the bottleneck is critic learning at
-            192 transitions per update, not the definition of the objectives.
+            scoped, defensible negative result. The results point to critic learning
+            at 192 transitions per update rather than to the objective definitions —
+            that is the interpretation the evidence supports, not a demonstrated
+            single cause.
           </>
         }
       />
@@ -49,7 +51,7 @@ export default function FalsificationsPage() {
         <table>
           <thead>
             <tr>
-              <th>hypothesis</th>
+              <th>claim</th>
               <th>prediction if true</th>
               <th>measured</th>
               <th>verdict</th>
