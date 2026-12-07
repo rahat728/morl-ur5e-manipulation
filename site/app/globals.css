@@ -573,6 +573,64 @@
   .site-footer code {
     @apply border-paper/15 bg-paper/10 text-paper/85;
   }
+
+  /* --------------------------------------------------------- disclosures */
+  .disclosure {
+    @apply my-5 rounded-sm border border-line bg-white;
+  }
+
+  .disclosure > summary {
+    @apply flex cursor-pointer list-none items-center gap-2 px-4 py-3 font-mono text-[10.5px] font-medium uppercase tracking-[0.14em] text-muted hover:text-ink;
+  }
+
+  .disclosure > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .disclosure > summary::before {
+    content: "+";
+    @apply font-mono text-[13px] font-bold text-accent;
+  }
+
+  .disclosure[open] > summary::before {
+    content: "−";
+  }
+
+  .disclosure-body {
+    @apply px-4 pb-4;
+  }
+
+  .disclosure-body > :last-child {
+    @apply mb-0;
+  }
+
+  /* --------------------------------------------------------- start path */
+  .start-path {
+    counter-reset: start;
+    @apply m-0 grid list-none gap-3 p-0;
+  }
+
+  .start-path li {
+    counter-increment: start;
+    @apply relative m-0 pl-9;
+  }
+
+  .start-path li::before {
+    content: counter(start);
+    @apply absolute left-0 top-0 flex h-6 w-6 items-center justify-center rounded-full bg-accent-soft font-mono text-[11px] font-semibold text-accent;
+  }
+
+  .start-path a {
+    @apply block font-semibold text-ink;
+  }
+
+  .start-path span {
+    @apply block text-[12.5px] leading-snug text-muted;
+  }
+
+  .pill-icon {
+    @apply mr-0.5;
+  }
 }
 
 @media print {

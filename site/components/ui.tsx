@@ -120,6 +120,13 @@ export function Stat({
   );
 }
 
+const PILL_ICON: Record<string, string> = {
+  pass: "✓",
+  fail: "✕",
+  blocked: "○",
+  neutral: "·",
+};
+
 export function Pill({
   tone = "neutral",
   children,
@@ -127,7 +134,32 @@ export function Pill({
   tone?: "pass" | "fail" | "blocked" | "neutral";
   children: ReactNode;
 }) {
-  return <span className={`pill ${tone}`}>{children}</span>;
+  return (
+    <span className={`pill ${tone}`}>
+      <span aria-hidden="true" className="pill-icon">
+        {PILL_ICON[tone]}
+      </span>{" "}
+      {children}
+    </span>
+  );
+}
+
+/** Collapsible "go deeper" block: summary stays visible, body opens on demand. */
+export function Disclosure({
+  summary,
+  children,
+  open = false,
+}: {
+  summary: string;
+  children: ReactNode;
+  open?: boolean;
+}) {
+  return (
+    <details className="disclosure" open={open}>
+      <summary>{summary}</summary>
+      <div className="disclosure-body">{children}</div>
+    </details>
+  );
 }
 
 export function Callout({

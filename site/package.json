@@ -6,8 +6,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "build:pages": "NEXT_BASE_PATH=/morl-ur5e-manipulation next build",
-    "publish:docs": "node scripts/copy-export.mjs"
+    "build:pages": "NEXT_BASE_PATH=/morl-ur5e-manipulation next build"
   },
   "dependencies": {
     "next": "^15.5.0",

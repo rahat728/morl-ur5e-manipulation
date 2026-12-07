@@ -24,13 +24,21 @@ export default function Footer() {
               Repository
             </a>
             <br />
-            <a href="https://github.com/rahat728/morl-ur5e-manipulation/blob/main/README.md">
-              Experiment record (README)
+            <a href="https://github.com/rahat728/morl-ur5e-manipulation/blob/main/docs/STATE.md">
+              Current state
+            </a>
+            <br />
+            <a href="https://github.com/rahat728/morl-ur5e-manipulation/blob/main/docs/RECORD.md">
+              Experiment record
             </a>
             <br />
             <a href="https://github.com/rahat728/morl-ur5e-manipulation/blob/main/docs/4-month-plan.md">
               4-month plan
             </a>
+            <br />
+            <Link href="/timeline">Lab notebook</Link>
+            <br />
+            <Link href="/glossary">Glossary</Link>
           </p>
         </div>
         <div>

@@ -155,18 +155,17 @@ python3 site/scripts/build_data.py --skip-media`}</code>
           <div className="card">
             <h3>2 · Build the static site</h3>
             <p className="small">
-              Next.js static export. The local build goes to <code>site/out</code>;
-              <code>npm run publish:docs</code> copies it to <code>docs/site</code> so it
-              is durable and committed.
+              Next.js static export to <code>site/out</code>. The build artefact is
+              not committed: CI rebuilds it from source on every push, so the
+              published site cannot drift from the pages you edit.
             </p>
             <pre>
               <code>{`cd site
 npm install
 npm run build
-npm run publish:docs
 
 # preview
-python3 -m http.server 8082 --directory ../docs/site`}</code>
+python3 -m http.server 8082 --directory out`}</code>
             </pre>
           </div>
           <div className="card">
@@ -215,7 +214,31 @@ uv run --with mjlab python evaluate_bc_sweep.py \\
                   <code>README.md</code>
                 </td>
                 <td style={{ textAlign: "left" }}>
+                  front door: where to start, repo map, conventions
+                </td>
+              </tr>
+              <tr>
+                <td>
+                  <code>docs/STATE.md</code>
+                </td>
+                <td style={{ textAlign: "left" }}>
+                  current state, blockers and the single next action
+                </td>
+              </tr>
+              <tr>
+                <td>
+                  <code>docs/RECORD.md</code>
+                </td>
+                <td style={{ textAlign: "left" }}>
                   experiment record §27.1–27.22, including the pre-registrations
+                </td>
+              </tr>
+              <tr>
+                <td>
+                  <code>docs/FALSIFIED.md</code>
+                </td>
+                <td style={{ textAlign: "left" }}>
+                  rejected hypotheses and the criterion each one failed
                 </td>
               </tr>
               <tr>
@@ -238,15 +261,6 @@ uv run --with mjlab python evaluate_bc_sweep.py \\
                 </td>
                 <td style={{ textAlign: "left" }}>
                   this Next.js app, the data generator and the generated JSON/figures
-                </td>
-              </tr>
-              <tr>
-                <td>
-                  <code>docs/site/</code>
-                </td>
-                <td style={{ textAlign: "left" }}>
-                  the committed static build (local preview, no server needed beyond
-                  a static file server)
                 </td>
               </tr>
               <tr>

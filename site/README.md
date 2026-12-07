@@ -4,9 +4,10 @@ A static, data-driven record of the UR5e multi-objective reaching experiments.
 It answers two questions: **what has been done** (timeline, falsifications,
 evidence tables) and **how it is done** (task, pipeline, rollouts).
 
-The deployed copy is `https://rahat728.github.io/morl-ur5e-manipulation/`; the
-committed static build is in `docs/site/`, so the site also works from
-`python3 -m http.server` without Node installed.
+The deployed copy is `https://rahat728.github.io/morl-ur5e-manipulation/`, built
+and deployed by CI on every push. There is **no committed build**: `site/out` is
+a local artifact and `docs/site/` no longer exists, so the published site can
+never disagree with the source.
 
 ## Layout
 
@@ -21,7 +22,6 @@ site/
   public/media/        GENERATED: rollouts copied from docs/visuals
   scripts/build_data.py   reads the evaluation logs, writes data + figures
   scripts/extract_train_diagnostics.py  parses train stdout logs -> diagnostics JSON
-  scripts/copy-export.mjs copies out/ to ../docs/site
 ```
 
 ## Regenerate data and figures
@@ -59,11 +59,11 @@ evaluations land.
 cd site
 npm install
 npm run build          # static export -> site/out
-npm run publish:docs   # copy -> ../docs/site, write .nojekyll
-python3 -m http.server 8082 --directory ../docs/site
+python3 -m http.server 8082 --directory out
 ```
 
 Then open <http://127.0.0.1:8082/>. `npm run dev` also works for live editing.
+The local build uses an empty base path, so it serves from the root.
 
 ## Deployment
 
@@ -79,6 +79,9 @@ server root. The two builds have identical content, only different URL prefixes.
 
 ## Editing rules
 
+- **This site is a rendering, not a source of truth.** It presents `docs/STATE.md` (current
+  state), `docs/RECORD.md` (the record) and `docs/FALSIFIED.md` (rejected hypotheses). If a claim
+  is not in one of those files, it does not belong on the site.
 - **Numbers come from `site-data.json`.** Do not type a success rate, mean or
   interval into a page. Add it to the generator instead.
 - **Prose can be authored.** Dates, hypotheses, commands and interpretations are
