@@ -16,7 +16,7 @@ Run from `sim/ur5e_mjlab/`:
         --set interior=..._m50_holdout128.json \
         --set control=..._m150_holdout128.json \
         --curve "v1 seed42=2026-12-04/e2_interior_060_025_015_seed42_m50_64.json,....json" \
-        --out-dir /tmp/opencode/v3_visual
+        --out-dir ../../docs/visuals/v3_gate
 """
 
 from __future__ import annotations
@@ -100,7 +100,12 @@ def main() -> None:
     metavar="LABEL=PATH1,PATH2,...",
     help="Comma-separated per-checkpoint JSONs; iteration is parsed from `_m<N>_`.",
   )
-  ap.add_argument("--out-dir", type=Path, default=Path("/tmp/opencode/v3_visual"))
+  ap.add_argument(
+    "--out-dir",
+    type=Path,
+    default=Path(__file__).resolve().parent.parent / "docs" / "visuals" / "policy_comparison",
+    help="Defaults to a durable folder inside the repo, not /tmp.",
+  )
   args = ap.parse_args()
   args.out_dir.mkdir(parents=True, exist_ok=True)
 

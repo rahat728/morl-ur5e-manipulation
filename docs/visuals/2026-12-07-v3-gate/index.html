@@ -1,0 +1,24 @@
+<!doctype html><meta charset="utf-8"><title>policy comparison</title>
+<body style="font-family:system-ui,sans-serif;max-width:1000px;margin:2em auto">
+<h1>Reaching policies, cap 0.3 rad/s, seed 42</h1>
+<p>Same seed and target for every row, same 5 cm gate as the paper experiments.
+The zoom is the final frame, cropped and enlarged: the red star side is the
+target, so the visible gap is the final error.</p>
+<h2>Final frame, zoomed</h2>
+<figure style="display:inline-block;margin:6px;text-align:center"><img src="oracle/final_zoom.png" width="270"><figcaption style="font-size:13px">oracle<br><b style="color:#1a7f37">1.5 cm — SUCCESS</b></figcaption></figure><figure style="display:inline-block;margin:6px;text-align:center"><img src="interior_lambda_iter50/final_zoom.png" width="270"><figcaption style="font-size:13px">interior_lambda_iter50<br><b style="color:#1a7f37">2.2 cm — SUCCESS</b></figcaption></figure><figure style="display:inline-block;margin:6px;text-align:center"><img src="interior_lambda_iter100/final_zoom.png" width="270"><figcaption style="font-size:13px">interior_lambda_iter100<br><b style="color:#c62828">5.1 cm — FAIL</b></figcaption></figure><figure style="display:inline-block;margin:6px;text-align:center"><img src="control_1_0_0_iter150/final_zoom.png" width="270"><figcaption style="font-size:13px">control_1_0_0_iter150<br><b style="color:#1a7f37">0.7 cm — SUCCESS</b></figcaption></figure>
+<img src="contact_sheet.png" style="width:100%">
+<img src="error_vs_time.png" style="width:100%">
+<img src="trajectory_2d.png" style="width:90%">
+<h2>All paired episodes, and the checkpoint trajectories</h2>
+<img src="final_error_strip.png" style="width:100%">
+<p style="font-size:13px;color:#444">Every dot is one evaluated episode
+(different random targets). The black bar is the mean, the dashed line the 5 cm
+gate. <code>interior λ iter100</code> here is the 64-episode validation slice,
+not the 128-episode holdout.</p>
+<img src="checkpoint_trajectories.png" style="width:100%">
+<p style="font-size:13px;color:#444">Validation success at each checkpoint. The
+rule takes the first point at/above 90% and stops at the first later drop. The
+λ run falls from 100% to 22% between iterations 50 and 100 in both the ungated
+v1 run and the gated v3 run; the success-only control dips and recovers.</p>
+<section><h2>oracle — SUCCESS</h2><p>final error <b>1.5 cm</b>, best 1.5 cm, 499 steps</p><video src="oracle/reach.mp4" controls width="480"></video></section><section><h2>interior_lambda_iter50 — SUCCESS</h2><p>final error <b>2.2 cm</b>, best 2.1 cm, 499 steps</p><video src="interior_lambda_iter50/reach.mp4" controls width="480"></video></section><section><h2>interior_lambda_iter100 — FAIL</h2><p>final error <b>5.1 cm</b>, best 5.1 cm, 499 steps</p><video src="interior_lambda_iter100/reach.mp4" controls width="480"></video></section><section><h2>control_1_0_0_iter150 — SUCCESS</h2><p>final error <b>0.7 cm</b>, best 0.3 cm, 499 steps</p><video src="control_1_0_0_iter150/reach.mp4" controls width="480"></video></section>
+</body>

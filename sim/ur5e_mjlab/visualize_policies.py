@@ -14,7 +14,7 @@ Run from `sim/ur5e_mjlab/`:
         --policy oracle=$HOME/log/rsl_rl/ur5e_bc/random_target_lr03/model_0.pt \
         --policy interior50=RUN/model_50.pt:0.5 \
         --policy interior100=RUN/model_100.pt:0.5 \
-        --lambda 0.6 0.25 0.15 --cap 0.3 --out-dir /tmp/opencode/v3_visual \
+        --lambda 0.6 0.25 0.15 --cap 0.3 --out-dir ../../docs/visuals/v3_gate \
         --seed 42
 """
 
@@ -276,7 +276,12 @@ def main() -> None:
   ap.add_argument("--seed", type=int, default=42)
   ap.add_argument("--fps", type=int, default=50)
   ap.add_argument("--device", default="cpu")
-  ap.add_argument("--out-dir", type=Path, default=Path("/tmp/opencode/policy_visual"))
+  ap.add_argument(
+    "--out-dir",
+    type=Path,
+    default=Path(__file__).resolve().parent.parent / "docs" / "visuals" / "policy_comparison",
+    help="Defaults to a durable folder inside the repo, not /tmp.",
+  )
   args = ap.parse_args()
 
   args.out_dir.mkdir(parents=True, exist_ok=True)

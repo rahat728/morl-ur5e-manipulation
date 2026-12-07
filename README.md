@@ -1865,3 +1865,12 @@ unfreeze energy/smooth), which is *not* pre-registered here; the plan's primary 
 GPU-scale training from scratch (decision (a) in the 2026-12-05 snapshot). Either way, no
 front claim until a λ change moves the objectives beyond the §27.19 noise band on ≥2 training
 seeds.
+
+**Visual artifacts (durable copy).** The rendered comparison for §27.22 lives in
+`docs/visuals/2026-12-07-v3-gate/`: `index.html` (open in a browser) with the zoomed final frames,
+contact sheet, error-vs-time traces, tool-tip paths, one MP4 per policy, the per-episode
+final-error strip, and the checkpoint trajectories. It was produced with
+`sim/ur5e_mjlab/visualize_policies.py` and `sim/ur5e_mjlab/plot_policy_comparison.py`, whose
+default output directory is now inside the repo (`docs/visuals/`) rather than `/tmp`.
+The single-target rollouts are illustrative (seed 42); the 64/128-episode strips and the
+trajectory plot are the evidence.
