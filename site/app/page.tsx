@@ -24,6 +24,13 @@ export default function OverviewPage() {
         }
       />
 
+      <div className="byline">
+        <span>Vision-guided MORL</span>
+        <span>UR5e · MuJoCo</span>
+        <span>CPU-only · 8 envs</span>
+        <span>Data {site.meta.generated_at}</span>
+      </div>
+
       <div className="grid three" style={{ marginTop: 30 }}>
         <Stat
           kicker="Benchmark"
