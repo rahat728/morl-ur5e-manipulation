@@ -1886,3 +1886,32 @@ final-error strip, and the checkpoint trajectories. It was produced with
 default output directory is now inside the repo (`docs/visuals/`) rather than `/tmp`.
 The single-target rollouts are illustrative (seed 42); the 64/128-episode strips and the
 trajectory plot are the evidence.
+
+### 27.23 Sign correction and pre-registered CPU diagnostics (2026-12-07)
+
+**Correction.** §27.18 and §27.21 are corrected in place: `R_energy` is a negative cost, so
+`−303.31` is worse than `−273.13`, not better. The v1 control/interior comparison also mixed
+iterations (control @199 vs interior @50). On the matched T44 @50 pair the interior point uses
+`5.7` less effort and is `7.8` less smooth, i.e. the λ direction, so "the interior weights do not
+buy effort" is withdrawn. F6 is relabelled **not established at n=3**, not failed.
+
+**Diagnostic 1 — matched-iteration λ contrast (existing checkpoints, no training).**
+Script `sim/ur5e_mjlab/matched_lambda_contrast.py`. Arms: interior `λ=(0.6,0.25,0.15)` and control
+`λ=(1,0,0)`, same recipe, same iteration, paired on held-out H50–H57 × 16 envs at cap 0.3 / 10 s
+with `--residual-max-delta 0.5`. PASS requires all three: interior effort gain `> 0.74` (the §27.19
+band), `|Δsuccess| <= 0.02`, both arms `>= 0.90` success. Failure means the λ-specific effort effect
+is below the perturbation band at this scale; the next question is conditioning/sample scale, not
+the task. Episode-level CIs only — one pair is one training seed.
+
+**Diagnostic 2 — scripted IK posture census (no training).**
+Script `sim/ur5e_mjlab/ik_posture_census.py`. For fixed targets, solve IK from several joint-seed
+basins into distinct feasible postures, then score each with inverse dynamics: effort
+`Σ (τ_j/F_max,j)²`, path smoothness `Σ qddot²/1e4`, collisions and joint limits, final error against
+the 5 cm gate. PASS requires an effort spread across feasible postures larger than the `0.74` band
+*and* at least one non-dominated (effort, smoothness) pair. A posture census does not establish a
+Pareto front; it answers whether the redundant arm admits an effort trade-off at all.
+
+**Decision table.** Both pass → GPU-scale preference training is justified. Diagnostic 1 fails →
+investigate preference conditioning. Diagnostic 2 fails → revisit task/objective design before
+scaling. A failed CPU diagnostic is not a reason to buy a GPU; a passing one is not proof that GPU
+training works.
