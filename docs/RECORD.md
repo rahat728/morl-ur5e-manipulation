@@ -1673,7 +1673,9 @@ The `λ=(1,0,0)` control used the identical recipe (same BC init, residual `RAD=
 | 43 | 0.812 | 0.891 | 0.219 | 0.797 | none eligible | — | — | — |
 | 44 | **1.000** | 0.922 | 0.781 | — | 50 | 0.992 | −267.48 | −231.92 |
 
-The control does not reproduce the interior collapse: seed 42 recovers to `1.000` by iteration 199, and seed 44 stays above `0.90` until 150. More importantly, the control's low-energy point (`−303.31`) is **better than every interior-λ point** (best `−273.13`) and better than the oracle (`−267.23`). The interior weights therefore do not buy the energy they were supposed to buy; the energy/smooth axis moves under success-only finetuning too. With control and interior spread spanning `−303…−228` across seeds, `λ` is not the variable that orders these points.
+The control does not reproduce the interior collapse: seed 42 recovers to `1.000` by iteration 199, and seed 44 stays above `0.90` until 150.
+
+**Correction (2026-12-07).** The sentence that stood here called the control's `−303.31` "better than every interior-λ point". Objective returns are negative costs, so **higher (less negative) is better**: `−303.31` is about `36` units *worse* than the oracle (`−267.23`) and `53.7` worse than interior seed 42 (`−249.58`; that pair also mixes iteration 199 with 50). On the one matched-iteration pair, seed 44 at 50, the interior point uses `5.7` **less** effort (`−273.13` vs `−267.48`) and is `7.8` less smooth — the direction `λ` is supposed to push. The earlier reading inverted the sign, so the interior weights are **not** shown to fail to buy effort. What survives is narrower: with control and interior spread spanning `−303…−228` across seeds and checkpoint ages, `λ` is not established as the variable that orders these points at `n=3`.
 
 **The bound is a latent risk, but measurements do not support it as the collapse mechanism.** `mdp/actions.py` clamps the applied joint target to `v_max·dt = 0.3 × 0.02 = 0.006 rad` per control step, and the residual is `π = π_BC + 0.5·tanh(Δ)`. The bound therefore permits a per-step deflection 83× the available budget. However, measuring the learned shift on the 64 validation episodes (`measure_residual_shift.py`) shows the policy does **not** run to that bound:
 
@@ -1739,10 +1741,15 @@ Paired delta (v2 − oracle, n=128): success `+0.000 [+0.000,+0.000]`, energy `+
 **Diagnosis carried forward.** §27.18–§27.20 leave three facts: (i) the interior-λ trajectories
 collapse between iters 50 and 100 while the learned residual moves by only ≈one `0.006 rad`
 rate-limiter step; (ii) the tight `RAD=0.006` bound removes the collapse but also freezes the
-objectives, so the selected point is the oracle; (iii) `explained_variance_success ≈ −0.015`
-and the λ=(1,0,0) control reaches `R_energy=−303.31`, better than every interior point. Taken
-together, the training signal for *success* is near-noise, so `success` cannot discipline the
-policy as the λ ordering assumes. The 5 cm gate is what evaluation rewards, but the dense
+objectives, so the selected point is the oracle; (iii) `explained_variance_success ≈ −0.015`. Taken together, the training signal for *success* is
+near-noise, so `success` cannot discipline the policy as the λ ordering assumes.
+
+**Correction (2026-12-07).** This section previously cited `R_energy=−303.31` for the λ=(1,0,0)
+control as *better* than every interior point. Returns are negative costs; `−303.31` is worse than
+the oracle (`−267.23`) and than interior seed 42 (`−249.58`). The evidence that λ does not do the
+work is this section's own matched contrast instead: the v3 λ-specific increments (`+0.55` effort,
+`−11.6` smoothness) sit inside the pre-registered noise bands (`0.74`, `13.12`), on one training
+seed. The 5 cm gate is what evaluation rewards, but the dense
 kernel still pays `0.88/step` at 5 cm versus `0.98/step` at 2 cm, i.e. leaving the gate costs
 ≈10% of one component — small compared with the energy/smooth budget the policy is also
 optimising. The mismatch is between the *evaluated* gate and the *trained* kernel.

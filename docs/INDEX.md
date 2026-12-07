@@ -37,6 +37,8 @@ stable because the file is frozen.
 | Question | Go to |
 | --- | --- |
 | Success / energy / smooth formula as implemented | `sim/ur5e_mjlab/mdp/rewards.py`; overview `RECORD.md` §3 (L112) |
+| Which direction is better, and what `R_energy` measures | [`FALSIFIED.md`](FALSIFIED.md) sign-convention note; `mdp/rewards.py` `r_energy_force_sq` |
+| Which seeds are training / validation / held-out | [`FALSIFIED.md`](FALSIFIED.md) seed-label note; `RECORD.md` §27.17 (L1633) |
 | Why E1's smooth term was invalid, what replaced it | `RECORD.md` §27.15 (L1523); [`FALSIFIED.md`](FALSIFIED.md) |
 | Gate-aligned success penalty (`--success-gate-*`) | `RECORD.md` §27.21 (L1737) |
 
@@ -60,6 +62,7 @@ stable because the file is frozen.
 | Full experiment history, one campaign per subsection | `RECORD.md` §27.12–§27.22 (L1387–L1802) |
 | Which baselines and how hypervolume is computed | `RECORD.md` §27.8 (L1278) |
 | Caveats and limitations to state in the paper | `RECORD.md` §17 (L789) |
+| Why the λ result is "not established" rather than failed | [`FALSIFIED.md`](FALSIFIED.md) F6 + note; `RECORD.md` §27.18 (L1654), §27.21 (L1737) |
 | Glossary of terms and symbols | `RECORD.md` §16 (L768) |
 | Reproduction provenance / environment versions | `RECORD.md` §14 (L700) |
 

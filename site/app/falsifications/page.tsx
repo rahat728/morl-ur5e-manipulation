@@ -96,7 +96,7 @@ export default function FalsificationsPage() {
             </tr>
             <tr>
               <td>
-                <a href="#f4">F4 · λ controls the trade-off</a>
+                <a href="#f4">F4 · λ at this scale</a>
               </td>
               <td>interior λ differs from (1,0,0) on energy or smoothness</td>
               <td>Δenergy +0.55 (CI includes 0), Δsmooth −11.6</td>
@@ -325,7 +325,7 @@ export default function FalsificationsPage() {
 
       <Section
         id="f4"
-        title="F4 · λ does not order energy or smoothness"
+        title="F4 · No measurable λ effect at this scale"
         intro="This was pre-registered as D2: a response counts only if it exceeds the noise band while success stays within 0.02 of the oracle."
       >
         <div className="two-col">
@@ -355,12 +355,14 @@ export default function FalsificationsPage() {
               conjunction.
             </p>
             <p>
-              More importantly, the success-only control — the policy that is told to
-              ignore energy — is <b>indistinguishable from the interior point on
-              energy</b> ({signed(dBetween.energy.mean, 2)} points, CI{" "}
-              [{dBetween.energy.lo.toFixed(2)}, {dBetween.energy.hi.toFixed(2)}]) and
-              worse on smoothness ({signed(dBetween.smooth.mean, 1)}). λ does not order
-              either non-success axis, so there is no trade-off to place on a front.
+              The λ-specific increment is smaller than the noise band on both axes:
+              the success-only control differs from the interior point by{" "}
+              <b>{signed(dBetween.energy.mean, 2)} points of effort</b> (CI{" "}
+              [{dBetween.energy.lo.toFixed(2)}, {dBetween.energy.hi.toFixed(2)}], band{" "}
+              {site.noise_band.energy}) and {signed(dBetween.smooth.mean, 1)} of
+              smoothness (band {site.noise_band.smooth}). So no λ-ordered trade-off is
+              established at this scale — which is not the same as showing preference
+              conditioning cannot produce one, because this is one training seed.
             </p>
           </div>
         </div>

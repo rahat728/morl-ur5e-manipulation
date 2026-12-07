@@ -31,6 +31,13 @@ r_smooth  = -||qddot_t||^2                       (joint-space jerk/acceleration 
 reward verification (per `4-month-plan.md`'s "validate each learnable by single-objective
 PPO" step) — not fixed here.
 
+**As implemented (E2, 2026-12-05), which supersedes the sketch above:** `r_energy` is the
+per-actuator force-squared effort proxy `-Σ_j (F_j/F_max,j)²` (limits 150/150/150/28/28/28, weight
+`1/0.05`), because absolute mechanical power ignores holding torque against gravity; `r_smooth` is
+measured joint acceleration `-Σ qddot²/1e4`. Absolute-power `r_energy` survives only as a logged
+diagnostic. Returns are negative costs, so higher is better; cite it as an *effort proxy*, not
+physical energy. See `mdp/rewards.py` and `RECORD.md` §27.15.
+
 **Status: proposed, not yet paper-verified.** Sanity-check the exact functional form
 against de Heuvel et al. (IROS 2025) and He et al. (PRC-CMORL, Neurocomputing 2023)
 before finalizing — this doc captures the structure, not a confirmed-correct formula.
