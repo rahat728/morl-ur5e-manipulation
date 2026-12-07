@@ -150,7 +150,7 @@ export default function OverviewPage() {
             <h3>Read the four falsifications →</h3>
             <p className="small" style={{ margin: 0 }}>
               Objective definition, residual magnitude, success gate, λ — each with the
-              pre-registered rule and the number that rejected it.
+              acceptance rule and the number that rejected it.
             </p>
           </Link>
           <Link className="card" href="/evidence" style={{ textDecoration: "none", color: "inherit" }}>
@@ -171,9 +171,9 @@ export default function OverviewPage() {
               method cannot work. The negative result is scoped to what was actually
               run: <b>8 environments × 24 steps = 192 transitions per update</b>, on a
               7.6 GB CPU-only machine, with three critic heads. The one configuration
-              whose success survives is the one that asks the critic to learn a single
-              head. That is consistent with a data/optimisation bottleneck, not with a
-              broken objective definition — but it is not proof.
+              whose success survives is the one that weights only the success objective.
+              That is consistent with a data/optimisation bottleneck, not with a broken
+              objective definition — but it is not proof.
             </p>
             <p>
               The honest next steps are a staged curriculum (train the success head

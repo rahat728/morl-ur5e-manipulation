@@ -9,7 +9,7 @@ const README = "https://github.com/rahat728/morl-ur5e-manipulation/blob/main/REA
 export const metadata: Metadata = {
   title: "Falsifications",
   description:
-    "Four pre-registered hypotheses, each with the acceptance rule and the measurement that rejected it.",
+    "Four rejected hypotheses, each with the acceptance rule and the measurement that rejected it.",
 };
 
 export default function FalsificationsPage() {
@@ -36,11 +36,11 @@ export default function FalsificationsPage() {
         title="Four hypotheses were tested. All four were rejected."
         lead={
           <>
-            Each experiment below has an acceptance rule that was written before the
-            run, and an outcome that was recorded whether or not it was convenient.
-            Rejecting them is what turned “a tuning problem” into a scoped, defensible
-            negative result: the bottleneck is critic learning at 192 transitions per
-            update, not the definition of the objectives.
+            F1 is a validity audit of the objective; F2–F4 each had an acceptance rule
+            written before the run. Every outcome below was recorded whether or not it
+            was convenient. Rejecting them is what turned “a tuning problem” into a
+            scoped, defensible negative result: the bottleneck is critic learning at
+            192 transitions per update, not the definition of the objectives.
           </>
         }
       />

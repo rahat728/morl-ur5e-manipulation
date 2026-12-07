@@ -12,7 +12,7 @@ export const metadata: Metadata = {
     template: "%s · UR5e MORL record",
   },
   description:
-    "A visual, data-driven record of vision-guided multi-objective reinforcement learning on a UR5e: the reaching benchmark, the training pipeline, and four pre-registered negative results.",
+    "A visual, data-driven record of vision-guided multi-objective reinforcement learning on a UR5e: the reaching benchmark, the training pipeline, and four rejected hypotheses.",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

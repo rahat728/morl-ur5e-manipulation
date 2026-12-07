@@ -229,7 +229,7 @@ python analyze_bc_baselines.py --set A=... --set B=... --pair A:B`}</code>
             </p>
             <Callout tone="blocked" label="Interpretation" title="Not a tuning failure">
               <p>
-                These are pre-registered falsifications, not abandoned runs. Each one
+                These are recorded falsifications, not abandoned runs. Each one
                 is kept in the record because the negative result is the evidence that
                 the remaining explanation (critic learning at 192 transitions per
                 update) is the binding one.

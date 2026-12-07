@@ -159,7 +159,7 @@ const DAYS: Day[] = [
       {
         title: "v3 pilot: D1 and D2 both rejected",
         body:
-          `The gate is wired correctly (oracle loses ${Math.abs(site.gate_check.oracle_delta_per_episode).toFixed(3)} per episode; an out-of-gate policy loses ${Math.abs(site.gate_check.interior_delta_per_episode).toFixed(2)}), but the interior-λ collapse is unchanged (${curveSuccess("v3-interior-s42", 50).toFixed(3)} → ${curveSuccess("v3-interior-s42", 100).toFixed(3)}) and the success critic still ends at ${minus(site.diagnostics.ev_success.interior_gated.final, 3)} versus ${minus(site.diagnostics.ev_success.ungated_comparator.final, 3)} ungated. Per the pre-registered rule, CPU residual fine-tuning stops.`,
+          `The gate is wired correctly (oracle loses ${Math.abs(site.gate_check.oracle_delta_per_episode).toFixed(4)} per episode; an out-of-gate policy loses ${Math.abs(site.gate_check.interior_delta_per_episode).toFixed(2)}), but the interior-λ collapse is unchanged (${curveSuccess("v3-interior-s42", 50).toFixed(3)} → ${curveSuccess("v3-interior-s42", 100).toFixed(3)}) and the success critic still ends at ${minus(site.diagnostics.ev_success.interior_gated.final, 3)} versus ${minus(site.diagnostics.ev_success.ungated_comparator.final, 3)} ungated. Per the pre-registered rule, CPU residual fine-tuning stops.`,
         verdict: "fail",
         verdictLabel: "negative result",
         section: "§27.22",
@@ -186,7 +186,7 @@ export default function TimelinePage() {
     <>
       <PageHead
         kicker="03 · Timeline"
-        title="Five days, eighteen experiments, and the order in which the evidence changed the plan."
+        title="Five days, sixteen interventions, and the order in which the evidence changed the plan."
         lead={
           <>
             Each card is one intervention with the number that decided it. Experiments
