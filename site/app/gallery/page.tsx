@@ -33,7 +33,7 @@ export default function GalleryPage() {
   return (
     <>
       <PageHead
-        kicker="06 · Rollouts"
+        kicker="The controller behaviour"
         title="The same target, four policies, one 5 cm gate."
         lead={
           <>

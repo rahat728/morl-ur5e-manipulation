@@ -1,236 +1,224 @@
 import Link from "next/link";
 
-import { Callout, PageHead, Pill, Section, Stat, VideoFigure } from "../components/ui";
-import { cm, findSet, minus, pct, site } from "../lib/data";
+import { Callout, Figure, PageHead, Pill, Section } from "../components/ui";
+import { cm, curveSuccess, findSet, minus, pct, site } from "../lib/data";
+
+const REPO = "https://github.com/rahat728/morl-ur5e-manipulation";
 
 export default function OverviewPage() {
   const oracle = findSet("oracle");
-  const interior = findSet("interior50");
-  const control = findSet("control150");
-  const oracleVideo = site.policies[0];
+  const selected =
+    site.policies.find((p) => p.id === "interior_lambda_iter50") ?? site.policies[0];
+  const collapsed =
+    site.policies.find((p) => p.id === "interior_lambda_iter100") ?? site.policies[0];
 
   return (
     <>
       <PageHead
-        kicker="A four-month research programme · Initial experimental results · December 2026"
-        title="A UR5e that reaches, and the multi-objective policy that does not (yet)."
+        kicker="Initial experimental results · December 2026"
+        title="A UR5e that learned to reach, but not to trade off objectives"
         lead={
           <>
-            Can an arm learn to trade off arriving quickly, spending less effort, and
-            moving smoothly — instead of only reaching?
+            We trained a simulated robot arm to reach a target while balancing three
+            competing goals: success, joint effort and smooth movement. Reaching
+            worked. The preference-conditioned policy did not learn a reliable
+            trade-off under our CPU training budget. This record shows what we
+            measured, which tests failed, and what the evidence supports.
           </>
         }
-      />
-
-      <div className="byline">
-        <span>State-based MORL</span>
-        <span>UR5e · MuJoCo</span>
-        <span>Rahat · Dept. of Mechatronics Engineering, KUET</span>
-        <span>CPU-only · 8 envs</span>
-      </div>
-
-      <div className="abstract">
-        <p>
-          This site is the record of trying that as a multi-objective reinforcement
-          learning (MORL) problem on a simulated UR5e, state-based rather than vision,
-          from scripted demonstrations to a policy that should follow a stated
-          preference. Reaching was learned; the trade-off was not, at
-          the scale available here. The four assumptions that broke, with the
-          measurement behind each, are set out below.
-        </p>
-        <p>
-          <b>Who it is for.</b> Two minutes: the three claims below. Checking a claim:{" "}
-          <Link href="/evidence">Evidence</Link>. Rebuilding it:{" "}
-          <Link href="/pipeline">Method</Link> and{" "}
-          <Link href="/glossary">Glossary &amp; reproduction</Link>.
-        </p>
-        <p className="meta">
-          <a href="https://github.com/rahat728/morl-ur5e-manipulation">Repository</a> ·
-          data {site.meta.generated_at} at commit <code>{site.meta.commit}</code> ·{" "}
+      >
+        <div className="actions">
+          <Link href="/falsifications">What failed</Link>
+          <Link href="/evidence">Evidence</Link>
+          <Link href="/gallery">Watch rollouts</Link>
+          <a href={REPO}>Code</a>
+        </div>
+        <p className="author-line">
+          Rahat · Dept. of Mechatronics Engineering, KUET ·{" "}
           <a href="mailto:rahat728@gmail.com">rahat728@gmail.com</a>
         </p>
-        <p className="meta">
-          Public artefacts: source and generated data. Raw evaluation logs and trained
-          checkpoints are local only — see{" "}
-          <Link href="/glossary#reproduce">reproducibility</Link>.
-        </p>
-      </div>
+      </PageHead>
 
-      <div className="grid three" style={{ marginTop: 30 }}>
-        <Stat
-          kicker="Benchmark"
-          tone="pass"
-          value={pct(oracle.success)}
-          label="held-out success, IK-oracle BC"
-          sub={`${cm(oracle.final_error_mean)} mean final error · ${oracle.n} paired episodes · 0.3 rad/s cap`}
-        />
-        <Stat
-          kicker="Multi-objective learning"
-          tone="fail"
-          value={minus(site.diagnostics.ev_success.interior_gated.final)}
-          label="success-critic explained variance"
-          sub={`Negative means worse than predicting the mean. The gated control ends at ${minus(
-            site.diagnostics.ev_success.control_gated.final,
-          )}, so it is not a critic-learning fix either.`}
-        />
-        <Stat
-          kicker="Pareto front"
-          tone="blocked"
-          value="Not claimed"
-          label="hypervolume / ideal / nadir"
-          sub="Changing λ has not been shown to move the objectives beyond the measured noise band."
-        />
-      </div>
-
-      <div className="hero-video">
-        <VideoFigure
-          src={oracleVideo.video}
-          poster={oracleVideo.zoom}
+      <div className="hidden md:block">
+        <Figure
+          src="media/v3-gate/contact_sheet.png"
+          alt="Five frames from each of four controllers at the same starting pose, showing an arm reaching toward or falling short of a green target."
           caption={
             <>
-              <b>The part that works.</b> One held-out episode of the behaviour-cloned
-              IK oracle (seed 42), rendered at 320×240 by the CPU renderer. The arm
-              reaches a randomly placed target and settles inside the 5 cm gate.
+              <b>Four controllers, the same target and the same starting pose.</b> The
+              scripted controller and the success-only control settle inside the gate.
+              The multi-objective policy settles at {cm(selected.final_error)} at its
+              selected checkpoint, then misses at {cm(collapsed.final_error)} fifty
+              updates later. These are illustrative episodes, not aggregate results.
             </>
           }
-          source={`${oracleVideo.video} · one episode, not an aggregate`}
+          source="Five frames per policy, 0–10 s, one episode each. Full videos and per-episode errors under Rollouts."
         />
-        <div className="hero-note card flat">
-          <h3>What you are watching</h3>
-          <p>
-            One episode is illustrative, not evidence: it shows the behaviour-cloned
-            controller doing the reaching task, which is the part of this study that
-            works. The four rejected hypotheses are on{" "}
-            <Link href="/falsifications">Findings</Link>; the distributions behind them
-            are on <Link href="/evidence">Evidence</Link>.
-          </p>
-          <p>
-            The two reference results are the oracle (<b>{pct(oracle.success)}</b>{" "}
-            success, {cm(oracle.final_error_mean)}) and the trained interior-λ policy
-            (<b>{pct(interior.success)}</b>, {cm(interior.final_error_mean)}); the
-            success-only control reaches <b>{pct(control.success)}</b>.
-          </p>
-          <p className="small" style={{ marginBottom: 0 }}>
-            Published as a negative-results record: the benchmark and evaluation
-            protocol are the contribution, not a front that the data cannot support.
-          </p>
-        </div>
+      </div>
+      <div className="md:hidden">
+        <Figure
+          src="figures/task_frames.png"
+          alt="Two frames: the arm at its start pose, and settled with the end effector around a green target."
+          caption={
+            <>
+              <b>The task.</b> A target appears at a random position; the controller has
+              ten seconds to settle within 5 cm of it. The question is whether the arm
+              can do that while also spending less effort and moving smoothly.
+            </>
+          }
+          source="Start pose and settled pose of one demonstration episode."
+        />
       </div>
 
-      <Section
-        title="The short version"
-        intro="Three claims, in the order the evidence supports them."
-      >
+      <Section title="What we found" intro="Three claims, in the order the evidence supports them.">
         <div className="grid three">
           <div className="card">
             <div className="card-head">
-              <Pill tone="pass">Verified</Pill>
+              <Pill tone="pass">Works</Pill>
             </div>
-            <h3>Reaching works at this scale</h3>
+            <h3>Reaching the target</h3>
             <p>
-              A scripted inverse-kinematics (IK) controller reaches the target; behaviour cloning copies it
-              from 57,600 recorded transitions. On 128 held-out episodes the copy
-              succeeds {pct(oracle.success)} of the time with a{" "}
-              {cm(oracle.final_error_mean)} mean final error. The success gate and the
-              joint-rate limiter are in place, so “success” means <i>still within
-              5 cm at the last step</i>, not “passed through the goal”.
+              A scripted controller solves the task; a network trained on its
+              demonstrations copies it. On targets it never trained on,{" "}
+              {pct(oracle.success)} of {oracle.n} held-out episodes end inside the 5 cm
+              goal, with a {cm(oracle.final_error_mean)} mean final error.
             </p>
           </div>
           <div className="card">
             <div className="card-head">
-              <Pill tone="fail">Blocked</Pill>
+              <Pill tone="fail">Fails at this scale</Pill>
             </div>
-            <h3>Adding objectives breaks this policy</h3>
+            <h3>Adding the other two goals</h3>
             <p>
-              Training a residual policy on top of BC with λ = (0.6, 0.25, 0.15) works
-              at iteration 50 (100% validation success) and collapses by iteration 100
-              (22%). Adding an explicit terminal success penalty does not change it.
-              The success critic’s explained variance ends at{" "}
-              {minus(site.diagnostics.ev_success.interior_gated.final)}: it never learns a
-              usable “did that help success?” signal.
+              Training on all three at once reaches{" "}
+              {pct(curveSuccess("v3-interior-s42", 50), 0)} validation success at update
+              50 and collapses to {pct(curveSuccess("v3-interior-s42", 100))} by update
+              100. Charging an extra terminal penalty for missing the target does not
+              prevent it, and the success critic ends at{" "}
+              {minus(site.diagnostics.ev_success.interior_gated.final)} explained
+              variance — worse than predicting the mean.
             </p>
           </div>
           <div className="card">
             <div className="card-head">
-              <Pill tone="blocked">Not claimed</Pill>
+              <Pill tone="blocked">Not established</Pill>
             </div>
-            <h3>λ does not order the objectives in these runs</h3>
+            <h3>A trade-off curve</h3>
             <p>
-              At matched success, the λ = (1, 0, 0) control saves the same energy as the
-              interior-λ point (difference +0.55 points, 95% CI includes zero) while
-              being <i>less</i> smooth (−11.6). If “ignore energy” and “optimise energy”
-              produce the same energy, there is no trade-off to plot — so no Pareto
-              front and no hypervolume are reported.
+              Changing the preference weights did not produce a reliable ordering of the
+              energy objective beyond the measured noise. Without that ordering there is
+              nothing to plot, so no Pareto front and no hypervolume is reported.
             </p>
           </div>
         </div>
-        <p className="table-note">
-          <b>Scope of all three claims.</b> 8 environments × 24 steps per update
-          (192 transitions), CPU only, measured on held-out evaluation seeds 50–57.
-          The multi-objective rows come from a single training seed (42); the earlier
-          interior point was replicated on training seeds 42–44 and its signs flip
-          across them. The intervals on <Link href="/evidence">Evidence</Link> therefore
-          describe episode-to-episode variability, not variation between independently
-          trained policies.
+
+        <Callout tone="blocked" label="Scope" title="What these results cover">
+          <p>
+            All headline multi-objective experiments used 8 environments × 24 steps per
+            update (192 transitions), trained on CPU.
+          </p>
+          <p>
+            The headline multi-objective rows come from a single training seed (42). The
+            128 held-out evaluation episodes quantify variability across episodes, not
+            across independently trained policies. The earlier interior point was
+            replicated on training seeds 42–44, and its signs flip across them.
+          </p>
+          <p>
+            These conclusions apply to this tested configuration. They do not establish
+            that preference-conditioned multi-objective learning is generally
+            ineffective.
+          </p>
+          <p className="small" style={{ marginBottom: 0 }}>
+            Full tables with intervals: <Link href="/evidence">Evidence</Link>. Every
+            rejection with its acceptance rule:{" "}
+            <Link href="/falsifications">What failed</Link>.
+          </p>
+        </Callout>
+      </Section>
+
+      <Section
+        title="How it works"
+        intro="Three steps. The third one is the one that failed."
+      >
+        <div className="flow three">
+          <div className="flow-step">
+            <h3>Demonstrate</h3>
+            <p>
+              A scripted inverse-kinematics controller reaches randomly placed targets.
+              We record its behaviour as training demonstrations.
+            </p>
+          </div>
+          <div className="flow-step">
+            <h3>Copy</h3>
+            <p>
+              A neural network learns to reproduce the controller from the arm’s joint
+              state. This produces the working reaching benchmark.
+            </p>
+          </div>
+          <div className="flow-step">
+            <h3>Adjust</h3>
+            <p>
+              Reinforcement learning tries to improve joint effort and smoothness while
+              preserving the reach. Under the tested budget, the reach is lost first.
+            </p>
+          </div>
+        </div>
+
+        <Figure
+          src="figures/success_vs_iteration.png"
+          alt="Line chart of validation success against training iteration. The multi-objective runs start at 100 percent and fall below 25 percent by iteration 100."
+          caption={
+            <>
+              <b>Success during training, on validation targets.</b> The
+              multi-objective policy reaches 100% and collapses by update 100. The
+              success-only control stays high — which is why the failure is about the
+              trade-off, not about reaching.
+            </>
+          }
+          source="Validation seeds 42–45, 64 episodes each. Full detail under Evidence."
+        />
+      </Section>
+
+      <Section title="Go deeper">
+        <ul className="link-list">
+          <li>
+            <Link href="/falsifications">
+              <strong>Findings</strong>{" "}
+              <span>Four detailed investigations from a register of nine rejected hypotheses.</span>
+            </Link>
+          </li>
+          <li>
+            <Link href="/evidence">
+              <strong>Evidence</strong>{" "}
+              <span>Measurements, confidence intervals, per-seed results and provenance.</span>
+            </Link>
+          </li>
+          <li>
+            <Link href="/pipeline">
+              <strong>Method</strong>{" "}
+              <span>Task formulation, reward functions, architecture and training configuration.</span>
+            </Link>
+          </li>
+        </ul>
+      </Section>
+
+      <Section title="Cite this record">
+        <p>
+          There is no paper yet. If you need to point at this work, cite the record
+          itself:
         </p>
-      </Section>
-
-      <Section
-        title="What you can check here"
-        intro="Each claim links to the page that shows its measurement."
-      >
-        <div className="grid three">
-          <Link className="card" href="/gallery" style={{ textDecoration: "none", color: "inherit" }}>
-            <h3>Watch the policies →</h3>
-            <p className="small" style={{ margin: 0 }}>
-              Four rollouts on the same target: the oracle, the selected interior point,
-              the collapsed checkpoint, and the success-only control.
-            </p>
-          </Link>
-          <Link className="card" href="/falsifications" style={{ textDecoration: "none", color: "inherit" }}>
-            <h3>Read the four falsifications →</h3>
-            <p className="small" style={{ margin: 0 }}>
-              Objective definition, residual magnitude, success gate, λ — each with the
-              acceptance rule and the number that rejected it.
-            </p>
-          </Link>
-          <Link className="card" href="/evidence" style={{ textDecoration: "none", color: "inherit" }}>
-            <h3>Inspect the numbers →</h3>
-            <p className="small" style={{ margin: 0 }}>
-              Paired 95% bootstrap CIs, per-seed success, checkpoint trajectories and the
-              noise band that any claimed effect must exceed.
-            </p>
-          </Link>
-        </div>
-      </Section>
-
-      <Section title="What this is not">
-        <div className="two-col">
-          <div>
-            <p>
-              It is not a paper claiming a Pareto front, and it is not a claim that the
-              method cannot work. The negative result is scoped to what was actually
-              run: <b>8 environments × 24 steps = 192 transitions per update</b>, on a
-              7.6 GB CPU-only machine, with three critic heads. The one configuration
-              whose success survives is the one that weights only the success objective.
-              That is consistent with a data/optimisation bottleneck, not with a broken
-              objective definition — but it is not proof.
-            </p>
-            <p>
-              The honest next steps are a staged curriculum (train the success head
-              first, then unfreeze energy and smoothness) or GPU-scale training from
-              scratch. Neither is claimed here.
-            </p>
-          </div>
-          <Callout tone="blocked" label="Scale caveat" title="CPU budget, not a GPU result">
-            <p>
-              Every trained policy on this site used 8 parallel environments and 24
-              steps per update. A GPU run with 1,024–2,048 environments is a different
-              experiment; nothing here rules it out. Conversely, no result here
-              generalises to that scale.
-            </p>
-          </Callout>
-        </div>
+        <pre>
+          <code>{`Rahat (2026). A UR5e that learned to reach, but not to trade off objectives:
+initial experimental results. Dept. of Mechatronics Engineering, KUET.
+https://rahat728.github.io/morl-ur5e-manipulation/`}</code>
+        </pre>
+        <p className="small">
+          The public repository includes the source, the generated evaluation data and
+          the figures. Raw evaluation logs and trained checkpoints are retained locally,
+          so the published analysis can be inspected from the available data but not
+          regenerated from the original training runs. See{" "}
+          <Link href="/glossary#reproduce">reproducibility</Link>.
+        </p>
       </Section>
     </>
   );

@@ -34,7 +34,7 @@ export default function PipelinePage() {
   return (
     <>
       <PageHead
-        kicker="04 · Method"
+        kicker="The implementation"
         title="Scripted demonstrations, a bounded residual, three critics and a rule fixed in advance."
         lead={
           <>

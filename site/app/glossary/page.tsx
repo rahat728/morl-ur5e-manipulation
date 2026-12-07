@@ -107,7 +107,7 @@ export default function GlossaryPage() {
   return (
     <>
       <PageHead
-        kicker="07 · Glossary and reproduction"
+        kicker="Glossary and reproduction"
         title="The vocabulary, in plain language, and the commands that regenerate everything."
         lead={
           <>

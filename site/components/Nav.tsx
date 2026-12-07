@@ -9,7 +9,7 @@ const LINKS = [
   { href: "/falsifications", label: "Findings" },
   { href: "/evidence", label: "Evidence" },
   { href: "/pipeline", label: "Method" },
-  { href: "/timeline", label: "Record" },
+  { href: "/timeline", label: "Research record" },
   { href: "/gallery", label: "Rollouts" },
   { href: "/glossary", label: "Glossary" },
 ];

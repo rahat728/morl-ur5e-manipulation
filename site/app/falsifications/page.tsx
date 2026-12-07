@@ -9,7 +9,7 @@ const README = "https://github.com/rahat728/morl-ur5e-manipulation/blob/main/REA
 export const metadata: Metadata = {
   title: "Falsifications",
   description:
-    "Four rejected hypotheses, each with the acceptance rule and the measurement that rejected it.",
+    "Four investigations from a register of nine rejected hypotheses, each with the acceptance rule and the measurement that rejected it.",
 };
 
 export default function FalsificationsPage() {
@@ -32,17 +32,23 @@ export default function FalsificationsPage() {
   return (
     <>
       <PageHead
-        kicker="02 · Findings"
-        title="Four claims were tested. All four were rejected."
+        kicker="The rejected hypotheses"
+        title="Four investigations. Nine rejected hypotheses."
         lead={
           <>
-            F1 is a validity audit of the objective; F2–F4 each had an acceptance rule
-            written before the run. Every outcome below was recorded whether or not it
-            was convenient. Rejecting them is what turned “a tuning problem” into a
-            scoped, defensible negative result. The results point to critic learning
-            at 192 transitions per update rather than to the objective definitions —
-            that is the interpretation the evidence supports, not a demonstrated
-            single cause.
+            Nine hypotheses have been rejected across this programme, and four
+            investigations are documented here in detail. F1 is an objective-validity
+            audit rather than a learning hypothesis; F2–F4 are learning hypotheses that
+            each had an acceptance rule written before the run. The rest of the{" "}
+            <a href="https://github.com/rahat728/morl-ur5e-manipulation/blob/main/docs/FALSIFIED.md">
+              full register
+            </a>{" "}
+            covers the energy/smoothness speed alias, checkpoint-selection honesty, a
+            noise-matched control, PPO finetuning on the BC baseline, and adaptive KL.
+            Rejecting these is what turned “a tuning problem” into a scoped, defensible
+            negative result. The outcome points to critic learning at 192 transitions
+            per update rather than to the objective definitions — that is the
+            interpretation the evidence supports, not a demonstrated single cause.
           </>
         }
       />

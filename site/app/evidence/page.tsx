@@ -45,7 +45,7 @@ export default function EvidencePage() {
   return (
     <>
       <PageHead
-        kicker="03 · Evidence"
+        kicker="The measurements"
         title="Every table behind the claims, with the interval attached."
         lead={
           <>

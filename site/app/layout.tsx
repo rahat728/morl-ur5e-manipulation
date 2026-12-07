@@ -12,7 +12,7 @@ export const metadata: Metadata = {
     template: "%s · UR5e MORL record",
   },
   description:
-    "A visual, data-driven record of state-based multi-objective reinforcement learning on a UR5e: the reaching benchmark, the training pipeline, and four rejected hypotheses.",
+    "A visual, data-driven record of state-based multi-objective reinforcement learning on a UR5e: the reaching benchmark, the training pipeline, and a register of nine rejected hypotheses.",
   authors: [
     {
       name: "Rahat",

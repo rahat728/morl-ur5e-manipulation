@@ -14,7 +14,7 @@ export default function TaskPage() {
   return (
     <>
       <PageHead
-        kicker="01 · The task"
+        kicker="The experimental setup"
         title="Reach a randomly placed target, and still be there at the end."
         lead={
           <>

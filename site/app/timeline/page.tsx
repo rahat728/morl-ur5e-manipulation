@@ -185,7 +185,7 @@ export default function TimelinePage() {
   return (
     <>
       <PageHead
-        kicker="05 · Record"
+        kicker="The research chronology"
         title="Five days, sixteen interventions, and the order in which the evidence changed the plan."
         lead={
           <>
